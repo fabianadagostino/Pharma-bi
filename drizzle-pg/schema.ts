@@ -45,6 +45,7 @@ export const users = pgTable("users", {
   locale: text("locale", { enum: ["en", "pt", "es"] }),
   emailVerifiedAt: timestamp("emailVerifiedAt", { withTimezone: true, mode: "string" }),
   emailOptOut: boolean("emailOptOut").default(false).notNull(),
+  onboardingCompletedAt: timestamp("onboardingCompletedAt", { withTimezone: true, mode: "string" }),
   createdAt: timestamp("createdAt", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
   updatedAt: timestamp("updatedAt", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
   lastSignedIn: timestamp("lastSignedIn", { withTimezone: true, mode: "string" }).defaultNow().notNull(),

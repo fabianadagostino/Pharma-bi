@@ -14,6 +14,7 @@ export function formatAuthUser(user: User) {
     planSource: user.planSource ?? null,
     emailVerified: user.emailVerifiedAt != null,
     emailOptOut: user.emailOptOut ?? false,
+    onboardingCompleted: user.onboardingCompletedAt != null,
   };
 }
 

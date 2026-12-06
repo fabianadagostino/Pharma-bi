@@ -1,5 +1,6 @@
 import { Link, useLocation } from "wouter";
 import { trpc } from "@/lib/trpc";
+import OnboardingModal from "./OnboardingModal";
 import {
   LayoutDashboard,
   Map,
@@ -15,7 +16,7 @@ import {
   Sun,
   Moon,
 } from "lucide-react";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useTheme } from "next-themes";
 import { cn } from "@/lib/utils";
 
@@ -39,6 +40,13 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const meQuery = trpc.auth.me.useQuery();
   const { theme, setTheme } = useTheme();
   const user = meQuery.data;
+  const [showOnboarding, setShowOnboarding] = useState(false);
+
+  useEffect(() => {
+    if (user && user.onboardingCompleted === false) {
+      setShowOnboarding(true);
+    }
+  }, [user?.onboardingCompleted]);
   const { data: alertsSummary } = trpc.alerts.summary.useQuery(undefined, {
     refetchInterval: 60_000,
   });
@@ -172,6 +180,10 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         )}
         <main className="flex-1 overflow-auto">{children}</main>
       </div>
+
+      {showOnboarding && (
+        <OnboardingModal onClose={() => setShowOnboarding(false)} />
+      )}
     </div>
   );
 }

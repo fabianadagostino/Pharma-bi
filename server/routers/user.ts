@@ -83,4 +83,14 @@ export const userRouter = router({
       await db.update(users).set(updates).where(eq(users.id, ctx.user.id));
       return { ok: true };
     }),
+
+  /** Marca onboarding como concluído. */
+  completeOnboarding: authenticatedProcedure.mutation(async ({ ctx }) => {
+    const db = getPgDb();
+    await db
+      .update(users)
+      .set({ onboardingCompletedAt: new Date().toISOString(), updatedAt: new Date().toISOString() })
+      .where(eq(users.id, ctx.user.id));
+    return { ok: true };
+  }),
 });
