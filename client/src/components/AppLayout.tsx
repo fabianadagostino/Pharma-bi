@@ -35,6 +35,10 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const meQuery = trpc.auth.me.useQuery();
   const user = meQuery.data;
+  const { data: alertsSummary } = trpc.alerts.summary.useQuery(undefined, {
+    refetchInterval: 60_000,
+  });
+  const unreadAlerts = alertsSummary?.totalUnread ?? 0;
 
   if (!user && !meQuery.isLoading) {
     window.location.href = "/login";
@@ -74,7 +78,12 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
               )}
             >
               <item.icon className="h-4 w-4" />
-              {item.label}
+              <span className="flex-1">{item.label}</span>
+              {item.href === "/alerts" && unreadAlerts > 0 && (
+                <span className="inline-flex items-center justify-center rounded-full bg-red-500 text-white text-xs font-bold w-5 h-5 shrink-0">
+                  {unreadAlerts > 99 ? "99+" : unreadAlerts}
+                </span>
+              )}
             </Link>
           ))}
           {user?.role === "admin" && (

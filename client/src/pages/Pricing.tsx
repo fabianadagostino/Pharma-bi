@@ -31,9 +31,13 @@ function DispersionBadge({ pct }: { pct: number }) {
   );
 }
 
+function getInitialSearch() {
+  return new URLSearchParams(window.location.search).get("search") ?? "";
+}
+
 export default function Pricing() {
-  const [search, setSearch] = useState("");
-  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [search, setSearch] = useState(getInitialSearch);
+  const [debouncedSearch, setDebouncedSearch] = useState(() => getInitialSearch().trim());
   const [debounceTimer, setDebounceTimer] = useState<ReturnType<typeof setTimeout> | null>(null);
   const [showSuggestions, setShowSuggestions] = useState(false);
 

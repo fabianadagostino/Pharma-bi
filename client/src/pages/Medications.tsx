@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Pill, Search, ChevronLeft, ChevronRight, Shield, X } from "lucide-react";
+import { Pill, Search, ChevronLeft, ChevronRight, Shield, X, TrendingUp, Map } from "lucide-react";
+import { Link } from "wouter";
 import { trpc } from "@/lib/trpc";
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -117,6 +118,7 @@ export default function Medications() {
                 <th className="text-left p-3 font-medium">Categoria</th>
                 <th className="text-right p-3 font-medium">PMC (R$)</th>
                 <th className="text-center p-3 font-medium w-10"></th>
+                <th className="p-3 font-medium text-xs text-muted-foreground hidden xl:table-cell">Explorar</th>
               </tr>
             </thead>
             <tbody>
@@ -150,6 +152,31 @@ export default function Medications() {
                         <Shield className="h-4 w-4 text-destructive inline-block" />
                       </span>
                     )}
+                  </td>
+                  <td className="p-3 hidden xl:table-cell">
+                    <div className="flex items-center gap-1.5">
+                      {med.activeIngredient && (
+                        <>
+                          <Link
+                            href={`/precos?search=${encodeURIComponent(med.activeIngredient)}`}
+                            className="inline-flex items-center gap-1 text-xs text-blue-600 hover:underline"
+                            title="Ver preços"
+                          >
+                            <TrendingUp className="h-3 w-3" />
+                            Preços
+                          </Link>
+                          <span className="text-muted-foreground">·</span>
+                          <Link
+                            href={`/mercado-relativo?search=${encodeURIComponent(med.activeIngredient)}`}
+                            className="inline-flex items-center gap-1 text-xs text-green-600 hover:underline"
+                            title="Ver no mapa"
+                          >
+                            <Map className="h-3 w-3" />
+                            Mapa
+                          </Link>
+                        </>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}
