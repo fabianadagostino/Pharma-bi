@@ -228,6 +228,7 @@ type HeatPayload = {
     share?: number;
     tier?: "large" | "regional" | "independent";
     chainName?: string | null;
+    chainId?: number | null;
   }>;
   maxValue: number;
   estimated: boolean;
@@ -238,6 +239,22 @@ const TIER_LABEL_PT: Record<"large" | "regional" | "independent", string> = {
   regional: "rede regional",
   independent: "independente",
 };
+
+/** IDs de redes que têm logo baixada em /chain-logos/{id}.png */
+const CHAIN_LOGO_IDS = new Set([1, 2, 3, 4, 17, 33, 40, 41, 44, 55, 62, 152, 386, 555, 606, 1519, 2608, 3101]);
+
+async function loadChainLogos(map: maplibregl.Map): Promise<void> {
+  const promises = [...CHAIN_LOGO_IDS].map(async (id) => {
+    if (map.hasImage(`chain-logo-${id}`)) return;
+    try {
+      const img = await map.loadImage(`/chain-logos/${id}.png`);
+      if (!map.hasImage(`chain-logo-${id}`)) {
+        map.addImage(`chain-logo-${id}`, img.data, { pixelRatio: 2 });
+      }
+    } catch { /* logo não disponível — ignora */ }
+  });
+  await Promise.all(promises);
+}
 
 function medicationHeatTitle(med: { name: string; presentation?: string | null }) {
   const dose = medicationDoseLabel(med.presentation, med.name);
@@ -522,7 +539,7 @@ function clearOverlays(map: maplibregl.Map) {
   }
 }
 
-function addAllOverlays(map: maplibregl.Map, stateGeo: any, munGeo: any, base: BaseLayer) {
+async function addAllOverlays(map: maplibregl.Map, stateGeo: any, munGeo: any, base: BaseLayer) {
   clearOverlays(map);
 
   const borderColor = base === "satellite" ? "#ffffff" : "#dc2626";
@@ -712,30 +729,35 @@ function addAllOverlays(map: maplibregl.Map, stateGeo: any, munGeo: any, base: B
     },
   });
 
+  await loadChainLogos(map);
+
   map.addLayer({
     id: "pharmacy-chain-badge",
     type: "symbol",
     source: "pharmacy-detail",
     minzoom: 11,
-    filter: ["!=", ["get", "chainAbbr"], ""],
+    filter: ["has", "chainLogoId"],
     layout: {
       visibility: "none",
-      "text-field": ["get", "chainAbbr"],
+      "icon-image": ["concat", "chain-logo-", ["get", "chainLogoId"]],
+      "icon-size": 0.35,
+      "icon-offset": [0, -60],
+      "icon-anchor": "bottom",
+      "icon-allow-overlap": true,
+      "icon-ignore-placement": true,
+      "text-field": ["case", ["has", "chainLogoId"], "", ["get", "chainAbbr"]],
       "text-size": 9,
       "text-font": ["Noto Sans Bold"],
-      "text-offset": [0, -2.0],
+      "text-offset": [0, -2.2],
       "text-anchor": "bottom",
       "text-allow-overlap": true,
       "text-ignore-placement": true,
-      "text-padding": 2,
     },
     paint: {
       "text-color": "#ffffff",
       "text-halo-color": "#1d4ed8",
       "text-halo-width": 2,
-      "text-background-color": "#1d4ed8",
-      "text-background-opacity": 0.9,
-    } as any,
+    },
   });
 
   ensureBorderLayersOnTop(map);
@@ -976,22 +998,25 @@ function applyPharmacyDetail(
       const sharePct = p.share != null ? Math.round(p.share * 1000) / 10 : null;
       const tierLabel = p.tier ? TIER_LABEL_PT[p.tier] : null;
       const isChain = p.tier === "large" || p.tier === "regional";
-      const chainAbbr = isChain && p.chainName
+      const hasLogo = isChain && p.chainId != null && CHAIN_LOGO_IDS.has(p.chainId);
+      const chainAbbr = isChain && !hasLogo && p.chainName
         ? p.chainName.split(/\s+/).map((w) => w[0]).join("").toUpperCase().slice(0, 4)
         : "";
+      const props: Record<string, unknown> = {
+        heat: p.value,
+        name: p.label,
+        heatLabel: `${formatUnits(p.value)}${suffix}`,
+        address: p.address ?? "",
+        coordSuspect: p.coordSuspect ? 1 : 0,
+        sharePct: sharePct ?? "",
+        tierLabel: tierLabel ?? "",
+        chainName: (isChain && p.chainName) ? p.chainName : "",
+        chainAbbr,
+      };
+      if (hasLogo) props.chainLogoId = String(p.chainId);
       return {
         type: "Feature" as const,
-        properties: {
-          heat: p.value,
-          name: p.label,
-          heatLabel: `${formatUnits(p.value)}${suffix}`,
-          address: p.address ?? "",
-          coordSuspect: p.coordSuspect ? 1 : 0,
-          sharePct: sharePct ?? "",
-          tierLabel: tierLabel ?? "",
-          chainName: (isChain && p.chainName) ? p.chainName : "",
-          chainAbbr,
-        },
+        properties: props,
         geometry: {
           type: "Point" as const,
           coordinates: [p.lng, p.lat],
@@ -1451,7 +1476,7 @@ export default function MapView() {
     map.on("load", async () => {
       const [states, mun] = await Promise.all([loadGeo(), loadMunicipios()]);
       geoRef.current = { states, mun };
-      addAllOverlays(map, states, mun, baseLayerRef.current);
+      await addAllOverlays(map, states, mun, baseLayerRef.current);
       applyHeatLayers(map);
       map.once("idle", () => resetMapHome(map));
 
