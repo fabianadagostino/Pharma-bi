@@ -117,6 +117,7 @@ export const medications = pgTable(
     therapeuticClass: text("therapeuticClass"),
     cmedPmc: numeric("cmedPmc", { precision: 10, scale: 2 }),
     isControlled: boolean("isControlled").default(false).notNull(),
+    tarja: text("tarja"),
     createdAt: timestamp("createdAt", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
     updatedAt: timestamp("updatedAt", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
   },

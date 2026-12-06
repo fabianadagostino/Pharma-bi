@@ -4,6 +4,53 @@ import { authenticatedProcedure, router } from "../_core/trpc";
 import { medications } from "../../drizzle-pg/schema";
 import { getPgDb } from "../db-pg";
 
+function escapeIlike(value: string): string {
+  return value.replace(/[\\%_]/g, (char) => `\\${char}`);
+}
+
+/** Quebra "sertralina 50mg" em tokens que podem cair em colunas diferentes. */
+function medicationSearchTokens(raw: string): string[] {
+  const normalized = raw
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/(\d+(?:[.,]\d+)?)\s*(mg|mcg|µg|g|ml|ui)\b/gi, "$1 $2");
+  return [...new Set(normalized.split(/\s+/).filter((token) => token.length > 0))];
+}
+
+function tokenMatches(token: string) {
+  if (/^\d+(?:[.,]\d+)?$/.test(token)) {
+    const number = token.replace(",", "[.,]");
+    const leadingDose = `^\\s*${number}([^0-9]|$)`;
+    const doseWithUnit = `(^|[^0-9])${number}\\s*(mg|mcg|µg|g|ml|ui)\\M`;
+    const onDose = (column: typeof medications.presentation) =>
+      sql`(${column} ~* ${leadingDose} OR ${column} ~* ${doseWithUnit})`;
+    const doseMatch = or(
+      onDose(medications.name),
+      onDose(medications.activeIngredient),
+      onDose(medications.presentation),
+    );
+    if (/^\d{8,}$/.test(token)) {
+      return or(doseMatch, ilike(medications.ean, `%${token}%`));
+    }
+    return doseMatch;
+  }
+
+  const pattern = `%${escapeIlike(token)}%`;
+  return or(
+    ilike(medications.name, pattern),
+    ilike(medications.activeIngredient, pattern),
+    ilike(medications.presentation, pattern),
+    ilike(medications.manufacturer, pattern),
+  );
+}
+
+function medicationSearchWhere(search: string | undefined) {
+  const tokens = medicationSearchTokens(search ?? "");
+  if (tokens.length === 0) return undefined;
+  return and(...tokens.map((token) => tokenMatches(token)));
+}
+
 export const medicationsRouter = router({
   list: authenticatedProcedure
     .input(
@@ -20,15 +67,8 @@ export const medicationsRouter = router({
       const db = getPgDb();
       const input = rawInput ?? { limit: 50, offset: 0 };
 
-      const term = input.search ? `%${input.search}%` : undefined;
-
       const where = and(
-        term ? or(
-          ilike(medications.name, term),
-          ilike(medications.activeIngredient, term),
-          ilike(medications.manufacturer, term),
-          ilike(medications.ean, term),
-        ) : undefined,
+        medicationSearchWhere(input.search),
         input.category ? eq(medications.category, input.category) : undefined,
         input.manufacturer ? ilike(medications.manufacturer, `%${input.manufacturer}%`) : undefined,
         input.isControlled !== undefined ? eq(medications.isControlled, input.isControlled) : undefined,
@@ -66,8 +106,7 @@ export const medicationsRouter = router({
   byId: authenticatedProcedure
     .input(z.object({ id: z.number() }))
     .query(async ({ input }) => {
-      const { getAppBundle } = await import("../appDb");
-      const { db, medications } = await getAppBundle();
+      const db = getPgDb();
       const [med] = await db
         .select()
         .from(medications)
@@ -77,8 +116,7 @@ export const medicationsRouter = router({
     }),
 
   categories: authenticatedProcedure.query(async () => {
-    const { getAppBundle } = await import("../appDb");
-    const { db, medications } = await getAppBundle();
+    const db = getPgDb();
     const rows = await db
       .select({
         category: medications.category,
@@ -87,16 +125,15 @@ export const medicationsRouter = router({
       .from(medications)
       .groupBy(medications.category)
       .orderBy(sql`count(*) DESC`);
-    return rows.filter((r: { category: string | null }) => r.category);
+    return rows.filter((r) => r.category);
   }),
 
   manufacturers: authenticatedProcedure
     .input(z.object({ search: z.string().optional(), limit: z.number().default(20) }).optional())
     .query(async ({ input: rawInput }) => {
-      const { getAppBundle } = await import("../appDb");
-      const { db, medications } = await getAppBundle();
+      const db = getPgDb();
       const input = rawInput ?? { limit: 20 };
-      const where = input?.search ? ilike(medications.manufacturer, `%${input.search}%`) : undefined;
+      const where = input.search ? ilike(medications.manufacturer, `%${input.search}%`) : undefined;
       const rows = await db
         .select({
           manufacturer: medications.manufacturer,
