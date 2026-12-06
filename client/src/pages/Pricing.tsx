@@ -75,6 +75,60 @@ export default function Pricing() {
     { enabled: debouncedSearch.length >= 2 },
   );
 
+  const reportUtils = trpc.pricing.intelligenceReport.useQuery(
+    { search: debouncedSearch },
+    { enabled: false },
+  );
+
+  function downloadReport() {
+    reportUtils.refetch().then((res) => {
+      if (!res.data?.found) return;
+      const r = res.data;
+      const fmtYm = (ym: string) => `${ym.slice(4)}/${ym.slice(0, 4)}`;
+      const fmtN = (n: number) => n.toLocaleString("pt-BR");
+      const fmtPmcV = (n: number) => `R$ ${n.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+      const lines = [
+        `RELATÓRIO DE INTELIGÊNCIA DE MERCADO`,
+        `Pharma BI · Gerado em: ${new Date(r.generatedAt).toLocaleString("pt-BR")}`,
+        ``,
+        `PRINCÍPIO ATIVO: ${r.activeIngredient}`,
+        ``,
+        `─── PREÇOS CMED ───`,
+        r.price ? [
+          `Produtos: ${r.price.productCount}  |  Fabricantes: ${r.price.manufacturerCount}`,
+          `PMC mínimo: ${fmtPmcV(r.price.minPmc)}`,
+          `PMC médio:  ${fmtPmcV(r.price.avgPmc)}`,
+          `PMC máximo: ${fmtPmcV(r.price.maxPmc)}`,
+          `Dispersão:  ${r.price.dispersionPct.toFixed(1)}%`,
+        ].join("\n") : "Sem dados CMED.",
+        ``,
+        `─── VOLUME SNGPC (canal controlado) ───`,
+        r.sngpc.latestMonth ? `Referência: ${fmtYm(r.sngpc.latestMonth)}` : "",
+        r.sngpc.momPct != null ? `Variação MoM: ${r.sngpc.momPct > 0 ? "+" : ""}${r.sngpc.momPct.toFixed(1)}%` : "",
+        r.sngpc.trend.map((t) => `  ${fmtYm(t.yearMonth)}: ${fmtN(t.units)} un.`).join("\n"),
+        ``,
+        `─── TOP ESTADOS ───`,
+        r.states.map((s) => `  ${s.state}: ${fmtN(s.units)} un.`).join("\n"),
+        ``,
+        `─── TOP FABRICANTES (volume SNGPC) ───`,
+        r.manufacturers.map((m) => `  ${m.manufacturer}: ${fmtN(m.units)} un.`).join("\n"),
+        ``,
+        `─────────────────────────────────────`,
+        `Fonte: CMED/ANVISA (preços), SNGPC/ANVISA (movimentação controlados)`,
+        `Pharma BI · pharmabi.com.br`,
+      ].join("\n");
+
+      const blob = new Blob([lines], { type: "text/plain;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `relatorio_${r.activeIngredient.replace(/\s+/g, "_").toLowerCase()}.txt`;
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+  }
+
   const { data: topDispersion } = trpc.pricing.topDispersion.useQuery({ limit: 20 });
 
   const { data: exportData } = trpc.pricing.exportCsv.useQuery(
@@ -119,14 +173,24 @@ export default function Pricing() {
           Inteligência de Preços
         </h1>
         {debouncedSearch.length >= 2 && (
-          <button
-            type="button"
-            onClick={downloadCsv}
-            className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-md border bg-background hover:bg-muted transition-colors"
-          >
-            <Download className="h-3.5 w-3.5" />
-            Exportar SNGPC CSV
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={downloadReport}
+              className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-md border bg-background hover:bg-muted transition-colors"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Relatório .txt
+            </button>
+            <button
+              type="button"
+              onClick={downloadCsv}
+              className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-md border bg-background hover:bg-muted transition-colors"
+            >
+              <Download className="h-3.5 w-3.5" />
+              SNGPC CSV
+            </button>
+          </div>
         )}
       </div>
 

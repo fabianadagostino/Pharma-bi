@@ -373,6 +373,112 @@ export const pricingRouter = router({
     }),
 
   /**
+   * Gera resumo executivo de inteligência para um princípio ativo.
+   * Combina preços CMED + volume SNGPC + share por estado + share por fabricante.
+   */
+  intelligenceReport: authenticatedProcedure
+    .input(z.object({ search: z.string().min(2) }))
+    .query(async ({ input }) => {
+      const db = getPgDb();
+      const searchWhere = medicationSearchWhere(input.search.trim());
+      if (!searchWhere) return { found: false as const };
+
+      const [med] = await db
+        .select({ activeIngredient: medications.activeIngredient, name: medications.name })
+        .from(medications)
+        .where(searchWhere)
+        .limit(1);
+
+      if (!med) return { found: false as const };
+
+      const token = primaryIngredientToken(med.activeIngredient);
+
+      const [priceRows, sngpcTrend, stateRows, fabRows] = await Promise.all([
+        // Preços CMED
+        db.execute(sql`
+          SELECT
+            COUNT(*)::int AS product_count,
+            COUNT(DISTINCT manufacturer)::int AS manufacturer_count,
+            MIN("cmedPmc"::numeric) AS min_pmc,
+            MAX("cmedPmc"::numeric) AS max_pmc,
+            AVG("cmedPmc"::numeric) AS avg_pmc,
+            ROUND(((MAX("cmedPmc"::numeric) - MIN("cmedPmc"::numeric)) / NULLIF(MIN("cmedPmc"::numeric), 0)) * 100, 1) AS dispersion_pct
+          FROM medications
+          WHERE "activeIngredient" ILIKE ${`%${med.activeIngredient}%`}
+            AND "cmedPmc" IS NOT NULL AND "cmedPmc" > 0
+        `),
+        // Volume SNGPC últimos 3 meses
+        db.execute(sql`
+          SELECT "yearMonth", SUM("totalUnits")::bigint AS units
+          FROM "sngpcData"
+          WHERE "activeIngredient" ILIKE ${'%' + token + '%'}
+            AND "yearMonth" >= (
+              SELECT "yearMonth" FROM (
+                SELECT DISTINCT "yearMonth" FROM "sngpcData" ORDER BY "yearMonth" DESC LIMIT 3
+              ) sub ORDER BY "yearMonth" ASC LIMIT 1
+            )
+          GROUP BY "yearMonth"
+          ORDER BY "yearMonth" ASC
+        `),
+        // Top 5 estados
+        db.execute(sql`
+          SELECT state, SUM("totalUnits")::bigint AS units
+          FROM "sngpcData"
+          WHERE "activeIngredient" ILIKE ${'%' + token + '%'}
+            AND "yearMonth" = (SELECT MAX("yearMonth") FROM "sngpcData" WHERE "activeIngredient" ILIKE ${'%' + token + '%'})
+          GROUP BY state ORDER BY units DESC LIMIT 5
+        `),
+        // Top 5 fabricantes por volume SNGPC
+        db.execute(sql`
+          SELECT m.manufacturer, SUM(s."totalUnits")::bigint AS units
+          FROM "sngpcData" s
+          JOIN medications m ON m."activeIngredient" ILIKE ${'%' + token + '%'}
+          WHERE s."activeIngredient" ILIKE ${'%' + token + '%'}
+          GROUP BY m.manufacturer ORDER BY units DESC LIMIT 5
+        `),
+      ]);
+
+      type PriceRow = { product_count: number; manufacturer_count: number; min_pmc: string; max_pmc: string; avg_pmc: string; dispersion_pct: string };
+      type TrendRow = { yearMonth: string; units: string };
+      type StateRow = { state: string; units: string };
+      type FabRow = { manufacturer: string; units: string };
+
+      const price = (priceRows.rows[0] as PriceRow | undefined);
+      const trend = (sngpcTrend.rows as TrendRow[]).map((r) => ({ yearMonth: r.yearMonth, units: Number(r.units) }));
+      const states = (stateRows.rows as StateRow[]).map((r) => ({ state: r.state, units: Number(r.units) }));
+      const fabs = (fabRows.rows as FabRow[]).map((r) => ({ manufacturer: r.manufacturer, units: Number(r.units) }));
+
+      const totalUnits = trend.reduce((s, r) => s + r.units, 0);
+      const latestMonth = trend[trend.length - 1];
+      const prevMonth = trend[trend.length - 2];
+      const momPct = latestMonth && prevMonth && prevMonth.units > 0
+        ? ((latestMonth.units / prevMonth.units - 1) * 100).toFixed(1)
+        : null;
+
+      return {
+        found: true as const,
+        activeIngredient: med.activeIngredient,
+        generatedAt: new Date().toISOString(),
+        price: price ? {
+          productCount: Number(price.product_count),
+          manufacturerCount: Number(price.manufacturer_count),
+          minPmc: parseFloat(price.min_pmc),
+          maxPmc: parseFloat(price.max_pmc),
+          avgPmc: parseFloat(price.avg_pmc),
+          dispersionPct: parseFloat(price.dispersion_pct),
+        } : null,
+        sngpc: {
+          trend,
+          totalUnits,
+          latestMonth: latestMonth?.yearMonth ?? null,
+          momPct: momPct ? parseFloat(momPct) : null,
+        },
+        states,
+        manufacturers: fabs,
+      };
+    }),
+
+  /**
    * Volume SNGPC por estado para um princípio ativo (top N estados).
    */
   stateBreakdown: authenticatedProcedure
