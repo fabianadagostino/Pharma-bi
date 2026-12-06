@@ -13,6 +13,7 @@ export function formatAuthUser(user: User) {
     planExpiresAt: user.planExpiresAt ?? null,
     planSource: user.planSource ?? null,
     emailVerified: user.emailVerifiedAt != null,
+    emailOptOut: user.emailOptOut ?? false,
   };
 }
 

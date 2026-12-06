@@ -155,6 +155,21 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           </button>
           <span className="ml-3 font-semibold">Pharma BI AI</span>
         </header>
+        {/* Email opt-in nudge */}
+        {user?.emailOptOut === true && (
+          <div className="bg-blue-50 dark:bg-blue-950/30 border-b border-blue-200 dark:border-blue-800 px-4 py-2 text-xs text-blue-800 dark:text-blue-200 flex items-center justify-between gap-3">
+            <span>
+              <span className="font-semibold">Receba alertas por email.</span>{" "}
+              Ative as notificações nas configurações para ser notificado quando houver spikes ou quedas de demanda.
+            </span>
+            <a
+              href="/settings"
+              className="shrink-0 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:underline"
+            >
+              Ativar →
+            </a>
+          </div>
+        )}
         <main className="flex-1 overflow-auto">{children}</main>
       </div>
     </div>
