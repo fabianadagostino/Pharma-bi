@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Settings as SettingsIcon, User, Bell, Shield, Check } from "lucide-react";
+import { Settings as SettingsIcon, User, Bell, Shield, Check, Lock } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 
 function PlanBadge({ plan }: { plan: string }) {
@@ -26,6 +26,16 @@ export default function Settings() {
   const [saved, setSaved] = useState(false);
   const [name, setName] = useState<string | null>(null);
   const [emailOptOut, setEmailOptOut] = useState<boolean | null>(null);
+
+  const changePassword = trpc.user.changePassword.useMutation({
+    onSuccess: () => { setPwSaved(true); setCurrentPw(""); setNewPw(""); setConfirmPw(""); setTimeout(() => setPwSaved(false), 3000); },
+    onError: (e) => setPwError(e.message),
+  });
+  const [currentPw, setCurrentPw] = useState("");
+  const [newPw, setNewPw] = useState("");
+  const [confirmPw, setConfirmPw] = useState("");
+  const [pwSaved, setPwSaved] = useState(false);
+  const [pwError, setPwError] = useState<string | null>(null);
 
   const displayName = name ?? me?.name ?? "";
   const displayOptOut = emailOptOut ?? me?.emailOptOut ?? false;
@@ -132,7 +142,7 @@ export default function Settings() {
         </label>
       </section>
 
-      {/* Salvar */}
+      {/* Salvar preferências */}
       <div className="flex items-center gap-3">
         <button
           type="button"
@@ -149,6 +159,67 @@ export default function Settings() {
           </span>
         )}
       </div>
+
+      {/* Alterar senha */}
+      <section className="bg-card border rounded-lg p-5 space-y-4">
+        <h2 className="text-sm font-semibold flex items-center gap-1.5">
+          <Lock className="h-4 w-4" />
+          Alterar senha
+        </h2>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div>
+            <label htmlFor="current-pw" className="block text-xs text-muted-foreground mb-1">Senha atual</label>
+            <input
+              id="current-pw"
+              type="password"
+              value={currentPw}
+              onChange={(e) => { setCurrentPw(e.target.value); setPwError(null); }}
+              className="w-full px-3 py-2 text-sm rounded-md border bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+            />
+          </div>
+          <div>
+            <label htmlFor="new-pw" className="block text-xs text-muted-foreground mb-1">Nova senha</label>
+            <input
+              id="new-pw"
+              type="password"
+              value={newPw}
+              onChange={(e) => { setNewPw(e.target.value); setPwError(null); }}
+              className="w-full px-3 py-2 text-sm rounded-md border bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+            />
+          </div>
+          <div>
+            <label htmlFor="confirm-pw" className="block text-xs text-muted-foreground mb-1">Confirmar nova senha</label>
+            <input
+              id="confirm-pw"
+              type="password"
+              value={confirmPw}
+              onChange={(e) => { setConfirmPw(e.target.value); setPwError(null); }}
+              className="w-full px-3 py-2 text-sm rounded-md border bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+            />
+          </div>
+        </div>
+        {pwError && <p className="text-sm text-red-600">{pwError}</p>}
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            disabled={changePassword.isPending || !currentPw || !newPw || !confirmPw}
+            onClick={() => {
+              setPwError(null);
+              if (newPw !== confirmPw) { setPwError("As senhas não coincidem."); return; }
+              changePassword.mutate({ currentPassword: currentPw, newPassword: newPw });
+            }}
+            className="px-4 py-2 rounded-md bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 disabled:opacity-60 transition-colors"
+          >
+            {changePassword.isPending ? "Alterando…" : "Alterar senha"}
+          </button>
+          {pwSaved && (
+            <span className="flex items-center gap-1.5 text-sm text-green-600">
+              <Check className="h-4 w-4" />
+              Senha alterada com sucesso
+            </span>
+          )}
+        </div>
+      </section>
     </div>
   );
 }
