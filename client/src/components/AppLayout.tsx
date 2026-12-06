@@ -9,6 +9,7 @@ import {
   LogOut,
   Menu,
   X,
+  TrendingUp,
 } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
@@ -17,6 +18,7 @@ const NAV_ITEMS = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/map", label: "Mapa", icon: Map },
   { href: "/mercado-relativo", label: "Mercado relativo", icon: Scale },
+  { href: "/precos", label: "Preços CMED", icon: TrendingUp },
   { href: "/medications", label: "Medicamentos", icon: Pill },
   { href: "/alerts", label: "Alertas", icon: Bell },
 ];

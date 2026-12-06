@@ -1,0 +1,315 @@
+import { z } from "zod";
+import { and, asc, desc, eq, ilike, isNotNull, sql, sum } from "drizzle-orm";
+import { authenticatedProcedure, router } from "../_core/trpc";
+import { medications, sngpcData } from "../../drizzle-pg/schema";
+import { getPgDb } from "../db-pg";
+import { medicationSearchWhere } from "../medicationSearch";
+
+function primaryIngredientToken(activeIngredient: string): string {
+  return activeIngredient
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toUpperCase()
+    .replace(/^CLORIDRATO\s+DE\s+/i, "")
+    .replace(/^CLORIDRATO\s+/i, "")
+    .trim()
+    .split(/\s+/)[0] ?? activeIngredient;
+}
+
+export const pricingRouter = router({
+  /**
+   * Comparativo de preços CMED para uma molécula:
+   * todos os fabricantes, PMC mín/máx/médio, dispersão.
+   */
+  competitorPricing: authenticatedProcedure
+    .input(
+      z.object({
+        search: z.string().min(2),
+        /** Dose para filtrar (ex: "50 MG") — opcional */
+        dose: z.string().optional(),
+      }),
+    )
+    .query(async ({ input }) => {
+      const db = getPgDb();
+      const searchWhere = medicationSearchWhere(input.search.trim());
+      if (!searchWhere) {
+        return { found: false as const, message: "Medicamento não encontrado." };
+      }
+
+      // Busca o princípio ativo canônico do primeiro match
+      const [pivot] = await db
+        .select({ activeIngredient: medications.activeIngredient, name: medications.name })
+        .from(medications)
+        .where(searchWhere)
+        .orderBy(medications.name)
+        .limit(1);
+
+      if (!pivot) return { found: false as const, message: "Medicamento não encontrado." };
+
+      const pattern = `%${pivot.activeIngredient}%`;
+
+      // Todos os produtos com esse princípio ativo que têm preço
+      const rows = await db
+        .select({
+          id: medications.id,
+          name: medications.name,
+          manufacturer: medications.manufacturer,
+          presentation: medications.presentation,
+          cmedPmc: medications.cmedPmc,
+          pfSemImpostos: medications.pfSemImpostos,
+          pmcSemImpostos: medications.pmcSemImpostos,
+          tarja: medications.tarja,
+          regimenPreco: medications.regimenPreco,
+          isControlled: medications.isControlled,
+        })
+        .from(medications)
+        .where(
+          and(
+            ilike(medications.activeIngredient, pattern),
+            isNotNull(medications.cmedPmc),
+            input.dose
+              ? ilike(medications.presentation, `%${input.dose}%`)
+              : undefined,
+          ),
+        )
+        .orderBy(asc(medications.cmedPmc));
+
+      if (rows.length === 0) {
+        return {
+          found: true as const,
+          activeIngredient: pivot.activeIngredient,
+          products: [],
+          summary: null,
+          message: "Nenhum produto com preço CMED encontrado para este princípio ativo.",
+        };
+      }
+
+      // Agrupar por fabricante — pegar o menor PMC de cada fab
+      const byManuf = new Map<string, {
+        manufacturer: string;
+        minPmc: number;
+        maxPmc: number;
+        products: typeof rows;
+      }>();
+      for (const r of rows) {
+        const pmc = Number(r.cmedPmc ?? 0);
+        if (!pmc) continue;
+        const cur = byManuf.get(r.manufacturer) ?? {
+          manufacturer: r.manufacturer,
+          minPmc: pmc,
+          maxPmc: pmc,
+          products: [],
+        };
+        cur.minPmc = Math.min(cur.minPmc, pmc);
+        cur.maxPmc = Math.max(cur.maxPmc, pmc);
+        cur.products.push(r);
+        byManuf.set(r.manufacturer, cur);
+      }
+
+      const pmcValues = rows.map((r) => Number(r.cmedPmc ?? 0)).filter((v) => v > 0);
+      const minPmc = Math.min(...pmcValues);
+      const maxPmc = Math.max(...pmcValues);
+      const avgPmc = pmcValues.reduce((s, v) => s + v, 0) / pmcValues.length;
+      const dispersion = maxPmc > 0 ? ((maxPmc - minPmc) / minPmc) * 100 : 0;
+
+      // Volume SNGPC para identificar market share
+      const token = primaryIngredientToken(pivot.activeIngredient);
+      const [sngpc] = await db
+        .select({
+          totalUnits: sum(sngpcData.totalUnits),
+          latestMonth: sql<string>`max("yearMonth")`,
+        })
+        .from(sngpcData)
+        .where(ilike(sngpcData.activeIngredient, `%${token}%`));
+
+      return {
+        found: true as const,
+        activeIngredient: pivot.activeIngredient,
+        products: rows.map((r) => ({
+          id: r.id,
+          name: r.name,
+          manufacturer: r.manufacturer,
+          presentation: r.presentation,
+          cmedPmc: Number(r.cmedPmc),
+          pfSemImpostos: r.pfSemImpostos != null ? Number(r.pfSemImpostos) : null,
+          pmcSemImpostos: r.pmcSemImpostos != null ? Number(r.pmcSemImpostos) : null,
+          tarja: r.tarja,
+          regimenPreco: r.regimenPreco,
+          isControlled: r.isControlled,
+        })),
+        byManufacturer: [...byManuf.values()].sort((a, b) => a.minPmc - b.minPmc),
+        summary: {
+          minPmc,
+          maxPmc,
+          avgPmc,
+          dispersionPct: Math.round(dispersion * 10) / 10,
+          productCount: rows.length,
+          manufacturerCount: byManuf.size,
+          sngpcUnits: sngpc?.totalUnits != null ? Number(sngpc.totalUnits) : null,
+          sngpcLatestMonth: sngpc?.latestMonth ?? null,
+        },
+      };
+    }),
+
+  /**
+   * Top moléculass com maior dispersão de preço (oportunidade de captura de mercado).
+   */
+  topDispersion: authenticatedProcedure
+    .input(z.object({ limit: z.number().min(1).max(50).default(20) }))
+    .query(async ({ input }) => {
+      const db = getPgDb();
+      const rows = await db.execute(sql`
+        SELECT
+          "activeIngredient",
+          COUNT(*) AS product_count,
+          COUNT(DISTINCT manufacturer) AS manufacturer_count,
+          MIN("cmedPmc"::numeric) AS min_pmc,
+          MAX("cmedPmc"::numeric) AS max_pmc,
+          AVG("cmedPmc"::numeric) AS avg_pmc,
+          ROUND(((MAX("cmedPmc"::numeric) - MIN("cmedPmc"::numeric)) / NULLIF(MIN("cmedPmc"::numeric), 0)) * 100, 1) AS dispersion_pct
+        FROM medications
+        WHERE "cmedPmc" IS NOT NULL AND "cmedPmc" > 0
+        GROUP BY "activeIngredient"
+        HAVING COUNT(DISTINCT manufacturer) >= 2
+        ORDER BY dispersion_pct DESC
+        LIMIT ${input.limit}
+      `);
+
+      return (rows.rows as Array<{
+        activeIngredient: string;
+        product_count: number;
+        manufacturer_count: number;
+        min_pmc: string;
+        max_pmc: string;
+        avg_pmc: string;
+        dispersion_pct: string;
+      }>).map((r) => ({
+        activeIngredient: r.activeIngredient,
+        productCount: Number(r.product_count),
+        manufacturerCount: Number(r.manufacturer_count),
+        minPmc: parseFloat(r.min_pmc),
+        maxPmc: parseFloat(r.max_pmc),
+        avgPmc: parseFloat(r.avg_pmc),
+        dispersionPct: parseFloat(r.dispersion_pct),
+      }));
+    }),
+
+  /**
+   * Exporta CSV dos dados SNGPC para um medicamento (download).
+   * Retorna linhas prontas para CSV (string).
+   */
+  exportCsv: authenticatedProcedure
+    .input(
+      z.object({
+        search: z.string().min(2),
+        yearMonth: z.string().regex(/^\d{6}$/).optional(),
+        state: z.string().length(2).optional(),
+      }),
+    )
+    .query(async ({ input }) => {
+      const db = getPgDb();
+      const searchWhere = medicationSearchWhere(input.search.trim());
+      if (!searchWhere) return { found: false as const, csv: "" };
+
+      const [med] = await db
+        .select({ activeIngredient: medications.activeIngredient, name: medications.name })
+        .from(medications)
+        .where(searchWhere)
+        .limit(1);
+
+      if (!med) return { found: false as const, csv: "" };
+
+      const token = primaryIngredientToken(med.activeIngredient);
+      const pattern = `%${token}%`;
+
+      const filters = [ilike(sngpcData.activeIngredient, pattern)];
+      if (input.yearMonth) filters.push(eq(sngpcData.yearMonth, input.yearMonth));
+      if (input.state) filters.push(eq(sngpcData.state, input.state));
+
+      const rows = await db
+        .select({
+          yearMonth: sngpcData.yearMonth,
+          cityIbge: sngpcData.cityIbge,
+          state: sngpcData.state,
+          activeIngredient: sngpcData.activeIngredient,
+          totalUnits: sngpcData.totalUnits,
+        })
+        .from(sngpcData)
+        .where(and(...filters))
+        .orderBy(asc(sngpcData.yearMonth), asc(sngpcData.state), asc(sngpcData.cityIbge));
+
+      const header = "yearMonth,cityIbge,state,activeIngredient,totalUnits";
+      const lines = rows.map((r) =>
+        `${r.yearMonth},${r.cityIbge},${r.state},"${(r.activeIngredient ?? "").replace(/"/g, '""')}",${r.totalUnits}`,
+      );
+
+      return {
+        found: true as const,
+        medicationName: med.name,
+        activeIngredient: med.activeIngredient,
+        rowCount: rows.length,
+        csv: [header, ...lines].join("\n"),
+      };
+    }),
+
+  /**
+   * Ranking de fabricantes por volume SNGPC de um princípio ativo.
+   */
+  manufacturerShare: authenticatedProcedure
+    .input(
+      z.object({
+        search: z.string().min(2),
+        yearMonth: z.string().regex(/^\d{6}$/).optional(),
+      }),
+    )
+    .query(async ({ input }) => {
+      const db = getPgDb();
+      const searchWhere = medicationSearchWhere(input.search.trim());
+      if (!searchWhere) return { found: false as const, shares: [] };
+
+      const [med] = await db
+        .select({ activeIngredient: medications.activeIngredient, name: medications.name })
+        .from(medications)
+        .where(searchWhere)
+        .limit(1);
+
+      if (!med) return { found: false as const, shares: [] };
+
+      const token = primaryIngredientToken(med.activeIngredient);
+      const filters = [ilike(sngpcData.activeIngredient, `%${token}%`)];
+      if (input.yearMonth) filters.push(eq(sngpcData.yearMonth, input.yearMonth));
+
+      // Volume SNGPC por fabricante (via JOIN com medications)
+      const rows = await db.execute(sql`
+        SELECT
+          m.manufacturer,
+          SUM(s."totalUnits")::bigint AS units,
+          COUNT(DISTINCT s."cityIbge") AS cities
+        FROM "sngpcData" s
+        JOIN medications m
+          ON m."activeIngredient" ILIKE ${'%' + token + '%'}
+          AND s."activeIngredient" ILIKE ${'%' + token + '%'}
+        WHERE s."activeIngredient" ILIKE ${'%' + token + '%'}
+          ${input.yearMonth ? sql`AND s."yearMonth" = ${input.yearMonth}` : sql``}
+        GROUP BY m.manufacturer
+        ORDER BY units DESC
+        LIMIT 20
+      `);
+
+      const shares = (rows.rows as Array<{ manufacturer: string; units: string; cities: string }>);
+      const totalUnits = shares.reduce((s, r) => s + Number(r.units), 0);
+
+      return {
+        found: true as const,
+        medicationName: med.name,
+        activeIngredient: med.activeIngredient,
+        totalUnits,
+        shares: shares.map((r) => ({
+          manufacturer: r.manufacturer,
+          units: Number(r.units),
+          cities: Number(r.cities),
+          sharePct: totalUnits > 0 ? Math.round((Number(r.units) / totalUnits) * 1000) / 10 : 0,
+        })),
+      };
+    }),
+});

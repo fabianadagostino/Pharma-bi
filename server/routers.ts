@@ -5,6 +5,7 @@ import { medicationsRouter } from "./routers/medications";
 import { alertsRouter } from "./routers/alerts";
 import { mapRouter } from "./routers/map";
 import { marketRouter } from "./routers/market";
+import { pricingRouter } from "./routers/pricing";
 
 export const appRouter = router({
   auth: authRouter,
@@ -13,6 +14,7 @@ export const appRouter = router({
   map: mapRouter,
   market: marketRouter,
   alerts: alertsRouter,
+  pricing: pricingRouter,
 });
 
 export type AppRouter = typeof appRouter;

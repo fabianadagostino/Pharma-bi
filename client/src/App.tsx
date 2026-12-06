@@ -9,6 +9,7 @@ import MapView from "@/pages/MapView";
 import RelativeMarket from "@/pages/RelativeMarket";
 import Medications from "@/pages/Medications";
 import Alerts from "@/pages/Alerts";
+import Pricing from "@/pages/Pricing";
 import NotFound from "@/pages/NotFound";
 
 export default function App() {
@@ -26,6 +27,7 @@ export default function App() {
               <Route path="/mercado-relativo" component={RelativeMarket} />
               <Route path="/medications" component={Medications} />
               <Route path="/alerts" component={Alerts} />
+              <Route path="/precos" component={Pricing} />
               <Route component={NotFound} />
             </Switch>
           </AppLayout>

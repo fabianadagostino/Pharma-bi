@@ -3,6 +3,7 @@ import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
 import { authenticatedProcedure, adminProcedure, router } from "../_core/trpc";
 import { alerts, municipalities, sngpcData } from "../../drizzle-pg/schema";
 import { getPgDb } from "../db-pg";
+import { sendEmail, buildAlertDigestHtml } from "../email";
 
 /** Gera alertas demand_spike / demand_drop a partir do SNGPC em tempo real. */
 async function generateSngpcAlerts(db: ReturnType<typeof getPgDb>, yearMonth: string): Promise<void> {
@@ -201,6 +202,69 @@ export const alertsRouter = router({
       await db.update(alerts).set({ acknowledged: true }).where(where);
       return { ok: true };
     }),
+
+  /**
+   * Envia digest de alertas não reconhecidos para o usuário autenticado.
+   * Se RESEND_API_KEY não estiver configurada, retorna ok:false.
+   */
+  sendDigest: authenticatedProcedure.mutation(async ({ ctx }) => {
+    const db = getPgDb();
+    const userEmail = ctx.user?.email;
+    if (!userEmail) return { ok: false, message: "Usuário sem email." };
+
+    const unread = await db
+      .select()
+      .from(alerts)
+      .where(eq(alerts.acknowledged, false))
+      .orderBy(
+        sql`CASE severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END`,
+        desc(alerts.createdAt),
+      )
+      .limit(50);
+
+    if (unread.length === 0) return { ok: false, message: "Nenhum alerta não reconhecido." };
+
+    const ibgeCodes = [...new Set(
+      unread
+        .map(a => (a.payload as Record<string, unknown> | null)?.cityIbge as string | undefined)
+        .filter((v): v is string => !!v),
+    )];
+    let munNames: Map<string, string> = new Map();
+    if (ibgeCodes.length > 0) {
+      const munRows = await db
+        .select({ ibgeCode: municipalities.ibgeCode, name: municipalities.name })
+        .from(municipalities)
+        .where(sql`"ibgeCode" = ANY(${ibgeCodes})`);
+      munNames = new Map(munRows.map(r => [r.ibgeCode, r.name]));
+    }
+
+    const digestItems = unread.map(a => {
+      const p = (a.payload as Record<string, unknown> | null) ?? {};
+      const ibge = p.cityIbge as string | undefined;
+      return {
+        type: a.type ?? "",
+        severity: a.severity ?? "",
+        activeIngredient: p.activeIngredient as string | undefined,
+        cityName: ibge ? munNames.get(ibge) : undefined,
+        state: p.state as string | undefined,
+        ratio: p.ratio != null ? Number(p.ratio) : undefined,
+        units: p.units != null ? Number(p.units) : undefined,
+        yearMonth: p.yearMonth as string | undefined,
+      };
+    });
+
+    const appUrl = process.env.APP_URL ?? "https://pharmabi.com.br";
+    const today = new Date().toISOString().slice(0, 10);
+    const html = buildAlertDigestHtml(digestItems, appUrl);
+    const sent = await sendEmail({
+      to: userEmail,
+      subject: `[Pharma BI] ${unread.length} alerta(s) aguardando revisão`,
+      html,
+      dedupeKey: `alert-digest:${userEmail}:${today}`,
+    });
+
+    return { ok: sent, count: unread.length, to: userEmail };
+  }),
 
   /** Regera alertas SNGPC (admin ou autorun). */
   regenerate: adminProcedure.mutation(async () => {

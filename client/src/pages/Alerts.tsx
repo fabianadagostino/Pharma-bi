@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Bell, AlertTriangle, TrendingUp, TrendingDown, Check, CheckCheck, RefreshCw, ChevronDown, ChevronUp } from "lucide-react";
+import { Bell, AlertTriangle, TrendingUp, TrendingDown, Check, CheckCheck, RefreshCw, ChevronDown, ChevronUp, Mail } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { Link } from "wouter";
 
@@ -172,6 +172,9 @@ export default function Alerts() {
     onSuccess: () => { void utils.alerts.list.invalidate(); void utils.alerts.summary.invalidate(); void utils.dashboard.alertsSummary.invalidate(); },
   });
 
+  const sendDigest = trpc.alerts.sendDigest.useMutation();
+  const [digestMsg, setDigestMsg] = useState<string | null>(null);
+
   const total = data?.total ?? 0;
   const hasMore = (page + 1) * PAGE_SIZE < total;
 
@@ -207,8 +210,28 @@ export default function Alerts() {
               Marcar todos como lido
             </button>
           )}
+          <button
+            type="button"
+            className="text-xs flex items-center gap-1.5 px-3 py-1.5 rounded-md border bg-background hover:bg-muted transition-colors"
+            disabled={sendDigest.isPending}
+            onClick={() => {
+              sendDigest.mutate(undefined, {
+                onSuccess: (r) => setDigestMsg(r.ok ? `Email enviado para ${r.to} (${r.count} alertas)` : (r.message ?? "Não enviado")),
+              });
+            }}
+          >
+            <Mail className="h-3.5 w-3.5" />
+            {sendDigest.isPending ? "Enviando…" : "Receber por email"}
+          </button>
         </div>
       </div>
+
+      {digestMsg && (
+        <div className="rounded-md bg-blue-50 dark:bg-blue-950/30 border border-blue-200 px-4 py-2 text-sm text-blue-800 dark:text-blue-200 flex justify-between items-center">
+          <span>{digestMsg}</span>
+          <button type="button" onClick={() => setDigestMsg(null)} className="ml-2 opacity-60 hover:opacity-100">×</button>
+        </div>
+      )}
 
       {/* Resumo por tipo */}
       {summary && summary.byType.length > 0 && (

@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /**
  * Importa múltiplos meses do SNGPC sequencialmente.
- * Uso: node scripts/import-sngpc-history.mjs [meses=18]
- *
- * Gera os yearMonths desde hoje para trás e importa cada um,
- * pulando os que já existem no banco a menos que --force seja passado.
+ * Uso:
+ *   node scripts/import-sngpc-history.mjs            # auto-descobre meses disponíveis no ANVISA
+ *   node scripts/import-sngpc-history.mjs 202601 202602 202603  # meses explícitos
+ *   node scripts/import-sngpc-history.mjs --force    # reimporta todos
  */
 import "dotenv/config";
 import pg from "pg";
@@ -12,8 +12,9 @@ import { parse } from "csv-parse";
 import { Readable, Transform } from "stream";
 
 const args = process.argv.slice(2);
-const monthsBack = parseInt(args.find(a => /^\d+$/.test(a)) ?? "18", 10);
 const force = args.includes("--force");
+// Meses explícitos passados como argumento (formato YYYYMM)
+const explicitMonths = args.filter(a => /^\d{6}$/.test(a));
 
 const connectionString = process.env.PG_DATABASE_URL ?? process.env.DATABASE_URL;
 if (!connectionString) { console.error("PG_DATABASE_URL não definida"); process.exit(1); }
@@ -29,16 +30,21 @@ function parseQty(v) {
   return Number.isFinite(n) ? Math.round(n) : 0;
 }
 
-function monthsToImport(n) {
-  const now = new Date();
-  // Start from 2 months ago (last month may still be processing at ANVISA)
-  const result = [];
-  for (let i = 2; i <= n + 1; i++) {
-    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-    const ym = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}`;
-    result.push(ym);
+/** Auto-descobre meses disponíveis no ANVISA via índice HTML. */
+async function discoverAvailableMonths() {
+  let res;
+  try {
+    res = await fetch("https://dados.anvisa.gov.br/dados/SNGPC/Industrializados/", {
+      signal: AbortSignal.timeout(15000),
+    });
+  } catch {
+    return null;
   }
-  return result;
+  if (!res.ok) return null;
+  const html = await res.text();
+  const matches = [...html.matchAll(/EDA_Industrializados_(\d{6})\.csv/g)];
+  const months = [...new Set(matches.map(m => m[1]))].sort((a, b) => a.localeCompare(b));
+  return months;
 }
 
 async function importMonth(client, munByKey, stateByIbge, yearMonth) {
@@ -47,7 +53,7 @@ async function importMonth(client, munByKey, stateByIbge, yearMonth) {
 
   let res;
   try {
-    res = await fetch(url, { signal: AbortSignal.timeout(60000) });
+    res = await fetch(url, { signal: AbortSignal.timeout(120000) });
   } catch (e) {
     console.log(`  [${yearMonth}] Timeout/erro de rede: ${e.message}`);
     return false;
@@ -70,17 +76,23 @@ async function importMonth(client, munByKey, stateByIbge, yearMonth) {
     parse({ delimiter: ";", columns: true, bom: true, relax_quotes: true, skip_empty_lines: true }),
   );
 
-  for await (const row of parser) {
-    rows++;
-    const active = normalizeText(row.DS_PRINCIPIO_ATIVO);
-    if (!active) continue;
-    const uf = String(row.SG_UF_VENDA ?? "").toUpperCase();
-    const cityIbge = munByKey.get(`${uf}|${normalizeCityName(row.NO_MUNICIPIO_VENDA)}`);
-    if (!cityIbge) continue;
-    const qty = parseQty(row.QT_VENDIDA);
-    if (qty <= 0) continue;
-    const key = `${cityIbge}|${active}`;
-    agg.set(key, (agg.get(key) ?? 0) + qty);
+  try {
+    for await (const row of parser) {
+      rows++;
+      const active = normalizeText(row.DS_PRINCIPIO_ATIVO);
+      if (!active) continue;
+      const uf = String(row.SG_UF_VENDA ?? "").toUpperCase();
+      const cityIbge = munByKey.get(`${uf}|${normalizeCityName(row.NO_MUNICIPIO_VENDA)}`);
+      if (!cityIbge) continue;
+      const qty = parseQty(row.QT_VENDIDA);
+      if (qty <= 0) continue;
+      const key = `${cityIbge}|${active}`;
+      agg.set(key, (agg.get(key) ?? 0) + qty);
+    }
+  } catch (e) {
+    console.log(`  [${yearMonth}] Erro durante streaming: ${e.message} — ${rows} linhas lidas até aqui`);
+    if (agg.size === 0) return false;
+    console.log(`  [${yearMonth}] Usando ${agg.size} registros parciais…`);
   }
 
   await client.query(`DELETE FROM "sngpcData" WHERE "yearMonth" = $1`, [yearMonth]);
@@ -121,8 +133,20 @@ async function main() {
     (await client.query(`SELECT DISTINCT "yearMonth" FROM "sngpcData"`)).rows.map(r => r.yearMonth),
   );
 
-  const months = monthsToImport(monthsBack);
-  console.log(`Meses a importar: ${months.join(", ")}`);
+  let months;
+  if (explicitMonths.length > 0) {
+    months = explicitMonths;
+    console.log(`Meses explícitos: ${months.join(", ")}`);
+  } else {
+    console.log("Auto-descobrindo meses disponíveis no ANVISA…");
+    const discovered = await discoverAvailableMonths();
+    if (!discovered || discovered.length === 0) {
+      console.error("Não foi possível descobrir meses disponíveis. Passe-os explicitamente: node scripts/import-sngpc-history.mjs 202601 202602 ...");
+      process.exit(1);
+    }
+    months = discovered;
+    console.log(`Meses descobertos (${months.length}): ${months[0]}…${months[months.length - 1]}`);
+  }
   console.log(`Já no banco: ${[...existing].join(", ") || "nenhum"}`);
 
   let ok = 0, skipped = 0, failed = 0;
