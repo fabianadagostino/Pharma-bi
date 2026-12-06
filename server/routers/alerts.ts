@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { authenticatedProcedure, adminProcedure, router } from "../_core/trpc";
 import { alerts, municipalities, sngpcData } from "../../drizzle-pg/schema";
 import { getPgDb } from "../db-pg";
@@ -18,10 +18,12 @@ async function generateSngpcAlerts(db: ReturnType<typeof getPgDb>, yearMonth: st
   }
 
   // Verificar se há dados suficientes nos meses de referência
+  // prevMonths is internally generated (YYYYMM format only), safe to embed as literal
+  const prevMonthsIn = sql.raw(`'${prevMonths.join("','")}'`);
   const refCheck = await db
     .select({ cnt: sql<number>`count(distinct "yearMonth")::int` })
     .from(sngpcData)
-    .where(sql`"yearMonth" = ANY(${prevMonths})`);
+    .where(sql`"yearMonth" IN (${prevMonthsIn})`);
 
   if ((refCheck[0]?.cnt ?? 0) < 1) return;
 
@@ -38,7 +40,7 @@ async function generateSngpcAlerts(db: ReturnType<typeof getPgDb>, yearMonth: st
              avg("totalUnits") AS avg_units,
              count(distinct "yearMonth") AS months_count
       FROM "sngpcData"
-      WHERE "yearMonth" = ANY(${prevMonths})
+      WHERE "yearMonth" IN (${prevMonthsIn})
       GROUP BY "cityIbge", "activeIngredient"
     ),
     computed AS (
@@ -67,7 +69,7 @@ async function generateSngpcAlerts(db: ReturnType<typeof getPgDb>, yearMonth: st
         'units', units,
         'avgUnits', avg_units,
         'ratio', ratio,
-        'yearMonth', ${yearMonth}
+        'yearMonth', ${yearMonth}::text
       )
     FROM computed
     WHERE (ratio >= 1.6 AND units >= 50)
@@ -144,7 +146,7 @@ export const alertsRouter = router({
         const munRows = await db
           .select({ ibgeCode: municipalities.ibgeCode, name: municipalities.name })
           .from(municipalities)
-          .where(sql`"ibgeCode" = ANY(${ibgeCodes})`);
+          .where(inArray(municipalities.ibgeCode, ibgeCodes));
         munNames = new Map(munRows.map(r => [r.ibgeCode, r.name]));
       }
 
