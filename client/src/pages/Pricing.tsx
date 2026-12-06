@@ -69,6 +69,11 @@ export default function Pricing() {
     { enabled: debouncedSearch.length >= 2 },
   );
 
+  const { data: stateBreakdown } = trpc.pricing.stateBreakdown.useQuery(
+    { search: debouncedSearch, limit: 15 },
+    { enabled: debouncedSearch.length >= 2 },
+  );
+
   const { data: topDispersion } = trpc.pricing.topDispersion.useQuery({ limit: 20 });
 
   const { data: exportData } = trpc.pricing.exportCsv.useQuery(
@@ -298,6 +303,42 @@ export default function Pricing() {
                       </div>
                     ))}
                   </div>
+                </div>
+              </div>
+            )}
+
+            {/* Distribuição por estado */}
+            {stateBreakdown?.found && stateBreakdown.states.length > 0 && (
+              <div className="rounded-xl border bg-card overflow-hidden">
+                <div className="px-4 py-3 border-b flex items-center gap-1.5">
+                  <h3 className="text-sm font-semibold">Volume SNGPC por estado</h3>
+                  <span className="text-xs text-muted-foreground ml-auto">mês mais recente</span>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead className="bg-muted/40 text-xs text-muted-foreground">
+                      <tr>
+                        <th className="text-left px-4 py-2">UF</th>
+                        <th className="text-right px-4 py-2">Unidades</th>
+                        <th className="text-right px-4 py-2">MoM %</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y">
+                      {stateBreakdown.states.map((s) => (
+                        <tr key={s.state} className="hover:bg-muted/30">
+                          <td className="px-4 py-1.5 font-medium">{s.state}</td>
+                          <td className="px-4 py-1.5 text-right tabular-nums">{s.units.toLocaleString("pt-BR")}</td>
+                          <td className="px-4 py-1.5 text-right tabular-nums">
+                            {s.momPct != null ? (
+                              <span className={s.momPct > 0 ? "text-green-600" : s.momPct < 0 ? "text-red-600" : ""}>
+                                {s.momPct > 0 ? "+" : ""}{s.momPct.toFixed(1)}%
+                              </span>
+                            ) : "—"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               </div>
             )}

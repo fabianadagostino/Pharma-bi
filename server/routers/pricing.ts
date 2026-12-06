@@ -373,6 +373,79 @@ export const pricingRouter = router({
     }),
 
   /**
+   * Volume SNGPC por estado para um princípio ativo (top N estados).
+   */
+  stateBreakdown: authenticatedProcedure
+    .input(
+      z.object({
+        search: z.string().min(2),
+        yearMonth: z.string().regex(/^\d{6}$/).optional(),
+        limit: z.number().min(1).max(30).default(15),
+      }),
+    )
+    .query(async ({ input }) => {
+      const db = getPgDb();
+      const searchWhere = medicationSearchWhere(input.search.trim());
+      if (!searchWhere) return { found: false as const, states: [] };
+
+      const [med] = await db
+        .select({ activeIngredient: medications.activeIngredient, name: medications.name })
+        .from(medications)
+        .where(searchWhere)
+        .limit(1);
+
+      if (!med) return { found: false as const, states: [] };
+
+      const token = primaryIngredientToken(med.activeIngredient);
+
+      const rows = await db.execute(sql`
+        WITH latest AS (
+          SELECT COALESCE(${input.yearMonth ?? null}, MAX("yearMonth")) AS ym
+          FROM "sngpcData"
+          WHERE "activeIngredient" ILIKE ${'%' + token + '%'}
+        ),
+        cur AS (
+          SELECT state, SUM("totalUnits")::bigint AS units
+          FROM "sngpcData", latest
+          WHERE "activeIngredient" ILIKE ${'%' + token + '%'} AND "yearMonth" = ym
+          GROUP BY state
+        ),
+        prev AS (
+          SELECT state, SUM("totalUnits")::bigint AS prev_units
+          FROM "sngpcData", latest
+          WHERE "activeIngredient" ILIKE ${'%' + token + '%'}
+            AND "yearMonth" = (
+              SELECT MAX("yearMonth") FROM "sngpcData"
+              WHERE "yearMonth" < ym
+                AND "activeIngredient" ILIKE ${'%' + token + '%'}
+            )
+          GROUP BY state
+        )
+        SELECT
+          cur.state,
+          cur.units,
+          prev.prev_units,
+          ROUND(((cur.units::numeric - COALESCE(prev.prev_units,0)) / NULLIF(prev.prev_units::numeric, 0)) * 100, 1) AS mom_pct
+        FROM cur
+        LEFT JOIN prev ON prev.state = cur.state
+        ORDER BY cur.units DESC
+        LIMIT ${input.limit}
+      `);
+
+      type StateRow = { state: string; units: string; prev_units: string | null; mom_pct: string | null };
+      return {
+        found: true as const,
+        activeIngredient: med.activeIngredient,
+        states: (rows.rows as StateRow[]).map((r) => ({
+          state: r.state,
+          units: Number(r.units),
+          prevUnits: r.prev_units != null ? Number(r.prev_units) : null,
+          momPct: r.mom_pct != null ? parseFloat(r.mom_pct) : null,
+        })),
+      };
+    }),
+
+  /**
    * Série temporal de volume SNGPC para um princípio ativo.
    * Retorna agregado mensal (todos os municípios + UFs).
    */
