@@ -1,52 +1,152 @@
 import { count, sql } from "drizzle-orm";
 import { authenticatedProcedure, router } from "../_core/trpc";
+import { getPgDb } from "../db-pg";
+import { alerts, medications, municipalities, pharmacies, sngpcData } from "../../drizzle-pg/schema";
 
 export const dashboardRouter = router({
   summary: authenticatedProcedure.query(async () => {
-    const { getAppBundle } = await import("../appDb");
-    const { db, medications, pharmacies, alerts } = await getAppBundle();
+    const db = getPgDb();
 
-    const [[medCount], [pharmCount], [alertCount]] = await Promise.all([
+    const [medCount, pharmCount, alertCount, sngpcStats] = await Promise.all([
       db.select({ total: count() }).from(medications),
       db.select({ total: count() }).from(pharmacies),
-      db.select({ total: count() }).from(alerts),
+      db.select({ total: count() }).from(alerts).where(sql`acknowledged = false`),
+      db.execute(sql`
+        SELECT
+          count(distinct "yearMonth")::int           AS months,
+          max("yearMonth")                            AS latest_month,
+          min("yearMonth")                            AS oldest_month,
+          count(distinct "cityIbge")::int             AS municipalities_covered,
+          count(distinct "activeIngredient")::int     AS active_ingredients,
+          sum("totalUnits")::bigint                   AS total_units
+        FROM "sngpcData"
+      `),
     ]);
 
+    const stats = sngpcStats.rows[0] as {
+      months: number;
+      latest_month: string | null;
+      oldest_month: string | null;
+      municipalities_covered: number;
+      active_ingredients: number;
+      total_units: string;
+    };
+
     return {
-      totalMedications: medCount.total,
-      totalPharmacies: pharmCount.total,
-      activeAlerts: alertCount.total,
+      totalMedications: medCount[0]!.total,
+      totalPharmacies: pharmCount[0]!.total,
+      activeAlerts: alertCount[0]!.total,
       lastUpdate: new Date().toISOString(),
+      sngpc: {
+        monthsCovered: stats.months,
+        latestMonth: stats.latest_month,
+        oldestMonth: stats.oldest_month,
+        municipalitiesCovered: stats.municipalities_covered,
+        activeIngredients: stats.active_ingredients,
+        totalUnits: parseInt(stats.total_units ?? "0", 10),
+      },
     };
   }),
 
   topCategories: authenticatedProcedure.query(async () => {
-    const { getAppBundle } = await import("../appDb");
-    const { db, medications } = await getAppBundle();
+    const db = getPgDb();
     const rows = await db
-      .select({
-        category: medications.category,
-        total: count(),
-      })
+      .select({ category: medications.category, total: count() })
       .from(medications)
       .groupBy(medications.category)
       .orderBy(sql`count(*) DESC`)
       .limit(10);
-    return rows.filter((r: { category: string | null }) => r.category);
+    return rows.filter((r) => r.category);
   }),
 
   topManufacturers: authenticatedProcedure.query(async () => {
-    const { getAppBundle } = await import("../appDb");
-    const { db, medications } = await getAppBundle();
+    const db = getPgDb();
     const rows = await db
-      .select({
-        manufacturer: medications.manufacturer,
-        total: count(),
-      })
+      .select({ manufacturer: medications.manufacturer, total: count() })
       .from(medications)
       .groupBy(medications.manufacturer)
       .orderBy(sql`count(*) DESC`)
       .limit(10);
     return rows;
+  }),
+
+  /** Top princípios ativos por volume SNGPC no mês mais recente. */
+  topIngredients: authenticatedProcedure.query(async () => {
+    const db = getPgDb();
+    const rows = await db.execute(sql`
+      WITH latest AS (
+        SELECT max("yearMonth") AS ym FROM "sngpcData"
+      )
+      SELECT s."activeIngredient", sum(s."totalUnits")::int AS units
+      FROM "sngpcData" s, latest
+      WHERE s."yearMonth" = latest.ym
+      GROUP BY s."activeIngredient"
+      ORDER BY units DESC
+      LIMIT 15
+    `);
+    return rows.rows as Array<{ activeIngredient: string; units: number }>;
+  }),
+
+  /** Tendência mensal total de unidades SNGPC. */
+  monthlyTrend: authenticatedProcedure.query(async () => {
+    const db = getPgDb();
+    const rows = await db.execute(sql`
+      SELECT "yearMonth",
+             sum("totalUnits")::int    AS units,
+             count(distinct "cityIbge")::int AS municipalities
+      FROM "sngpcData"
+      GROUP BY "yearMonth"
+      ORDER BY "yearMonth" ASC
+    `);
+    return rows.rows as Array<{ yearMonth: string; units: number; municipalities: number }>;
+  }),
+
+  /** Resumo de alertas por tipo/severidade. */
+  alertsSummary: authenticatedProcedure.query(async () => {
+    const db = getPgDb();
+    const rows = await db.execute(sql`
+      SELECT type, severity, count(*)::int AS cnt
+      FROM alerts
+      WHERE acknowledged = false
+      GROUP BY type, severity
+      ORDER BY
+        CASE severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END,
+        cnt DESC
+    `);
+    return rows.rows as Array<{ type: string; severity: string; cnt: number }>;
+  }),
+
+  /** Top estados com maior variação de demanda. */
+  topStates: authenticatedProcedure.query(async () => {
+    const db = getPgDb();
+    const rows = await db.execute(sql`
+      WITH months AS (
+        SELECT DISTINCT "yearMonth" FROM "sngpcData" ORDER BY "yearMonth" DESC LIMIT 2
+      ),
+      current AS (
+        SELECT state, sum("totalUnits")::int AS units
+        FROM "sngpcData"
+        WHERE "yearMonth" = (SELECT max("yearMonth") FROM months)
+        GROUP BY state
+      ),
+      previous AS (
+        SELECT state, sum("totalUnits")::int AS units
+        FROM "sngpcData"
+        WHERE "yearMonth" = (SELECT min("yearMonth") FROM months)
+        GROUP BY state
+      )
+      SELECT c.state,
+             c.units AS current_units,
+             p.units AS prev_units,
+             CASE WHEN p.units > 0
+               THEN round((c.units::numeric / p.units - 1) * 100, 1)
+               ELSE NULL
+             END AS pct_change
+      FROM current c
+      LEFT JOIN previous p ON p.state = c.state
+      ORDER BY c.units DESC
+      LIMIT 10
+    `);
+    return rows.rows as Array<{ state: string; current_units: number; prev_units: number | null; pct_change: number | null }>;
   }),
 });

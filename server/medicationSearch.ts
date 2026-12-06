@@ -20,7 +20,8 @@ function tokenMatches(token: string) {
     const number = token.replace(",", "[.,]");
     const leadingDose = `^\\s*${number}([^0-9]|$)`;
     const doseWithUnit = `(^|[^0-9])${number}\\s*(mg|mcg|µg|g|ml|ui)\\M`;
-    const onDose = (column: typeof medications.presentation) =>
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const onDose = (column: any) =>
       sql`(${column} ~* ${leadingDose} OR ${column} ~* ${doseWithUnit})`;
     const doseMatch = or(
       onDose(medications.name),

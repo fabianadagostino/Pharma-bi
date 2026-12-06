@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { eq, ilike, and, count } from "drizzle-orm";
+import { eq, ilike, and, count, sql } from "drizzle-orm";
 import { authenticatedProcedure, router } from "../_core/trpc";
 import { medications } from "../../drizzle-pg/schema";
 import { getPgDb } from "../db-pg";

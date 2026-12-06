@@ -162,6 +162,8 @@ export const mapRouter = router({
           search: z.string().min(2).optional(),
           granularities: z.array(heatGranularitySchema).min(1).max(4).default(["state"]),
           months: z.number().min(1).max(24).default(12),
+          /** Filtrar por um mês específico (YYYYMM). Sem esse campo, usa todos os meses. */
+          yearMonth: z.string().regex(/^\d{6}$/).optional(),
         })
         .refine((v) => v.medicationId != null || (v.search?.trim().length ?? 0) >= 2, {
           message: "Informe medicationId ou search com ao menos 2 caracteres",
@@ -219,6 +221,10 @@ export const mapRouter = router({
       const token = primaryIngredientToken(med.activeIngredient);
       const ingredientPattern = `%${token}%`;
 
+      const baseWhere = input.yearMonth
+        ? and(ilike(sngpcData.activeIngredient, ingredientPattern), eq(sngpcData.yearMonth, input.yearMonth))
+        : ilike(sngpcData.activeIngredient, ingredientPattern);
+
       const [meta] = await db
         .select({
           totalUnits: sum(sngpcData.totalUnits),
@@ -226,7 +232,7 @@ export const mapRouter = router({
           latestMonth: max(sngpcData.yearMonth),
         })
         .from(sngpcData)
-        .where(ilike(sngpcData.activeIngredient, ingredientPattern));
+        .where(baseWhere);
 
       if (!meta?.cityCount || Number(meta.cityCount) === 0) {
         return {
@@ -263,7 +269,7 @@ export const mapRouter = router({
         })
         .from(sngpcData)
         .leftJoin(municipalities, eq(municipalities.ibgeCode, sngpcData.cityIbge))
-        .where(ilike(sngpcData.activeIngredient, ingredientPattern))
+        .where(baseWhere)
         .groupBy(
           sngpcData.cityIbge,
           sngpcData.state,

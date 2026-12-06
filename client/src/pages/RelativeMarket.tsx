@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "wouter";
-import { Search, Scale, MapPin, X, ArrowRight, ArrowDown, ArrowUp, Info } from "lucide-react";
+import { Search, Scale, MapPin, X, ArrowRight, ArrowDown, ArrowUp, Info, TrendingUp } from "lucide-react";
 import {
   BarChart,
   Bar,
@@ -10,6 +10,9 @@ import {
   Tooltip,
   ResponsiveContainer,
   Cell,
+  AreaChart,
+  Area,
+  ReferenceLine,
 } from "recharts";
 import { trpc } from "@/lib/trpc";
 import {
@@ -175,6 +178,7 @@ export default function RelativeMarket() {
   const [compareB, setCompareB] = useState("5208707");
   const [sortBy, setSortBy] = useState<"peer" | "index" | "units" | "rate">("peer");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
+  const [timeSeriesCity, setTimeSeriesCity] = useState<{ ibge: string; name: string } | null>(null);
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedMedSearch(medSearch.trim()), 300);
@@ -205,6 +209,19 @@ export default function RelativeMarket() {
     { search: debouncedMedSearch || undefined, limit: 8, offset: 0 },
     { enabled: debouncedMedSearch.length >= 2 && !selectedMedicationId },
   );
+
+  // Série temporal — Brasil ou município selecionado
+  const timeSeriesInput = useMemo(() => {
+    if (!queryInput) return null;
+    return {
+      ...queryInput,
+      cityIbge: timeSeriesCity?.ibge,
+    };
+  }, [queryInput, timeSeriesCity]);
+
+  const { data: tsData } = trpc.market.timeSeries.useQuery(timeSeriesInput!, {
+    enabled: timeSeriesInput != null,
+  });
 
   useEffect(() => {
     if (data?.found && data.medication && !selectedMedicationLabel && selectedMedicationId) {
@@ -472,6 +489,98 @@ export default function RelativeMarket() {
             </div>
           )}
 
+          {/* Série temporal */}
+          {tsData?.found && tsData.series.length > 1 && (
+            <div className="rounded-lg border bg-card p-4">
+              <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
+                <h2 className="text-sm font-semibold flex items-center gap-1.5">
+                  <TrendingUp className="h-4 w-4 text-primary" />
+                  Evolução mensal
+                </h2>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-xs text-muted-foreground">Visão:</span>
+                  <button
+                    type="button"
+                    onClick={() => setTimeSeriesCity(null)}
+                    className={`text-xs px-2.5 py-1 rounded-md border transition-colors ${
+                      !timeSeriesCity ? "bg-primary text-primary-foreground" : "bg-background hover:bg-muted"
+                    }`}
+                  >
+                    Brasil
+                  </button>
+                  {municipalities.slice(0, 5).map((m) => (
+                    <button
+                      key={m.ibgeCode}
+                      type="button"
+                      onClick={() => setTimeSeriesCity(prev =>
+                        prev?.ibge === m.ibgeCode ? null : { ibge: m.ibgeCode, name: m.name }
+                      )}
+                      className={`text-xs px-2.5 py-1 rounded-md border transition-colors ${
+                        timeSeriesCity?.ibge === m.ibgeCode ? "bg-primary text-primary-foreground" : "bg-background hover:bg-muted"
+                      }`}
+                    >
+                      {m.name.length > 15 ? `${m.name.slice(0, 13)}…` : m.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <p className="text-xs text-muted-foreground mb-3">
+                {timeSeriesCity ? `Município: ${timeSeriesCity.name}` : "Brasil inteiro"} ·{" "}
+                {tsData.series.length} meses · princípio ativo: {tsData.activeIngredient}
+              </p>
+              <ResponsiveContainer width="100%" height={200}>
+                <AreaChart data={tsData.series.map(r => ({
+                  month: (() => {
+                    const ym = r.yearMonth;
+                    const ms = ["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
+                    return `${ms[parseInt(ym.slice(4,6),10)-1]}/${ym.slice(2,4)}`;
+                  })(),
+                  units: r.units,
+                  momPct: r.momPct,
+                }))} margin={{ left: 0, right: 8, top: 8, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="tsGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="hsl(0,98%,48%)" stopOpacity={0.2} />
+                      <stop offset="95%" stopColor="hsl(0,98%,48%)" stopOpacity={0} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
+                  <XAxis dataKey="month" tick={{ fontSize: 11 }} />
+                  <YAxis
+                    tick={{ fontSize: 11 }}
+                    tickFormatter={(v) => v >= 1000 ? `${(v/1000).toFixed(0)}K` : v}
+                    width={48}
+                  />
+                  <Tooltip
+                    content={({ active, payload }) => {
+                      if (!active || !payload?.[0]?.payload) return null;
+                      const p = payload[0].payload as { month: string; units: number; momPct: number | null };
+                      return (
+                        <div className="rounded-md border bg-popover px-2.5 py-2 text-xs shadow-md">
+                          <p className="font-medium">{p.month}</p>
+                          <p className="tabular-nums">{p.units.toLocaleString("pt-BR")} un.</p>
+                          {p.momPct != null && (
+                            <p className={`tabular-nums ${p.momPct > 0 ? "text-green-600" : "text-red-500"}`}>
+                              {p.momPct > 0 ? "▲" : "▼"} {Math.abs(p.momPct)}% vs mês anterior
+                            </p>
+                          )}
+                        </div>
+                      );
+                    }}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="units"
+                    stroke="hsl(0,98%,48%)"
+                    fill="url(#tsGrad)"
+                    strokeWidth={2}
+                    dot={{ r: 3, fill: "hsl(0,98%,48%)" }}
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+
           <section className="rounded-lg border bg-card p-4 space-y-3">
             <h2 className="text-sm font-semibold">Comparar municípios</h2>
             <div className="grid gap-3 md:grid-cols-[1fr_auto_1fr] items-center">
@@ -559,7 +668,21 @@ export default function RelativeMarket() {
                 <tbody>
                   {sortedRows.map((m) => (
                     <tr key={m.ibgeCode} className="border-t hover:bg-muted/30">
-                      <td className="px-3 py-2">{m.name}</td>
+                      <td className="px-3 py-2">
+                        <button
+                          type="button"
+                          className="text-left hover:text-primary hover:underline"
+                          title="Ver série temporal deste município"
+                          onClick={() => setTimeSeriesCity(prev =>
+                            prev?.ibge === m.ibgeCode ? null : { ibge: m.ibgeCode, name: m.name }
+                          )}
+                        >
+                          {m.name}
+                          {timeSeriesCity?.ibge === m.ibgeCode && (
+                            <span className="ml-1 text-primary text-[10px]">▲</span>
+                          )}
+                        </button>
+                      </td>
                       <td className="px-3 py-2">{m.state}</td>
                       <td className="px-3 py-2 text-right tabular-nums">{m.units.toLocaleString("pt-BR")}</td>
                       <td className="px-3 py-2 text-right tabular-nums">

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { and, eq, ilike, max, sql, sum } from "drizzle-orm";
+import { and, asc, eq, ilike, max, sql, sum } from "drizzle-orm";
 import { authenticatedProcedure, router } from "../_core/trpc";
 import { medications, municipalities, sngpcData } from "../../drizzle-pg/schema";
 import { getPgDb } from "../db-pg";
@@ -261,4 +261,97 @@ export const marketRouter = router({
             : null,
       };
     }),
+
+  /**
+   * Série temporal de um princípio ativo por mês.
+   * Se cityIbge for passado, retorna a série de um município específico.
+   * Se state for passado, agrega todos os municípios do estado.
+   * Sem filtro geográfico: agrega o Brasil inteiro.
+   */
+  timeSeries: authenticatedProcedure
+    .input(
+      z.object({
+        medicationId: z.number().optional(),
+        search: z.string().min(2).optional(),
+        cityIbge: z.string().optional(),
+        state: z.string().length(2).optional(),
+      }).refine(v => v.medicationId != null || (v.search?.trim().length ?? 0) >= 2, {
+        message: "Informe medicationId ou search",
+      }),
+    )
+    .query(async ({ input }) => {
+      const db = getPgDb();
+
+      let activeIngredient: string | null = null;
+      let medName: string | null = null;
+
+      if (input.medicationId) {
+        const [row] = await db
+          .select({ activeIngredient: medications.activeIngredient, name: medications.name })
+          .from(medications)
+          .where(eq(medications.id, input.medicationId))
+          .limit(1);
+        if (row) { activeIngredient = row.activeIngredient; medName = row.name; }
+      } else if (input.search) {
+        const searchWhere = medicationSearchWhere(input.search.trim());
+        if (searchWhere) {
+          const [row] = await db
+            .select({ activeIngredient: medications.activeIngredient, name: medications.name })
+            .from(medications)
+            .where(searchWhere)
+            .orderBy(medications.name)
+            .limit(1);
+          if (row) { activeIngredient = row.activeIngredient; medName = row.name; }
+        }
+      }
+
+      if (!activeIngredient) {
+        return { found: false as const, message: "Medicamento não encontrado." };
+      }
+
+      const token = primaryIngredientToken(activeIngredient);
+      const pattern = `%${token}%`;
+
+      const geoFilter = input.cityIbge
+        ? and(ilike(sngpcData.activeIngredient, pattern), eq(sngpcData.cityIbge, input.cityIbge))
+        : input.state
+          ? and(ilike(sngpcData.activeIngredient, pattern), eq(sngpcData.state, input.state))
+          : ilike(sngpcData.activeIngredient, pattern);
+
+      const rows = await db
+        .select({
+          yearMonth: sngpcData.yearMonth,
+          units: sql<number>`sum(${sngpcData.totalUnits})::int`,
+          municipalities: sql<number>`count(distinct ${sngpcData.cityIbge})::int`,
+        })
+        .from(sngpcData)
+        .where(geoFilter)
+        .groupBy(sngpcData.yearMonth)
+        .orderBy(asc(sngpcData.yearMonth));
+
+      if (rows.length === 0) {
+        return { found: true as const, medicationName: medName, activeIngredient, series: [], message: "Sem dados para o período." };
+      }
+
+      // Calcular variação MoM
+      const series = rows.map((r, i) => {
+        const prev = i > 0 ? rows[i - 1] : null;
+        const momPct = prev && prev.units > 0
+          ? parseFloat(((r.units / prev.units - 1) * 100).toFixed(1))
+          : null;
+        return { yearMonth: r.yearMonth, units: r.units, municipalities: r.municipalities, momPct };
+      });
+
+      return { found: true as const, medicationName: medName, activeIngredient, series, message: null };
+    }),
+
+  /** Lista de meses disponíveis no SNGPC. */
+  availableMonths: authenticatedProcedure.query(async () => {
+    const db = getPgDb();
+    const rows = await db
+      .selectDistinct({ yearMonth: sngpcData.yearMonth })
+      .from(sngpcData)
+      .orderBy(asc(sngpcData.yearMonth));
+    return rows.map(r => r.yearMonth);
+  }),
 });

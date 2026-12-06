@@ -76,7 +76,7 @@ function buildHeatBreakColorExpression(breaks: [number, number, number]): maplib
     HEAT_QUARTILE_LOW_TO_HIGH[2],
     b3,
     HEAT_QUARTILE_LOW_TO_HIGH[3],
-  ] as maplibregl.ExpressionSpecification;
+  ] as unknown as maplibregl.ExpressionSpecification;
 }
 
 /**
@@ -1209,6 +1209,7 @@ export default function MapView() {
   const [mapZoom, setMapZoom] = useState(BRAZIL_DEFAULT_ZOOM);
   const [viewportCity, setViewportCity] = useState<{ name: string; value: number; ibgeCode: string } | null>(null);
   const [pinnedCity, setPinnedCity] = useState<{ name: string; value: number; ibgeCode: string } | null>(null);
+  const [yearMonth, setYearMonth] = useState<string | undefined>(undefined);
 
   const citySummary = pinnedCity ?? viewportCity;
   const citySummaryPinned = pinnedCity != null;
@@ -1241,6 +1242,8 @@ export default function MapView() {
     setMedSuggestionsDismissed(false);
   }, [medSearch]);
 
+  const { data: availableMonths } = trpc.market.availableMonths.useQuery();
+
   const medSearchTrimmed = medSearch.trim();
   const { data: medSuggestions, isFetching: medSuggestionsLoading } = trpc.medications.list.useQuery(
     { search: medSearchTrimmed, limit: 30, offset: 0 },
@@ -1254,13 +1257,13 @@ export default function MapView() {
 
   const heatQueryInput = useMemo(() => {
     if (selectedMedicationId != null) {
-      return { medicationId: selectedMedicationId, granularities: heatGranularities };
+      return { medicationId: selectedMedicationId, granularities: heatGranularities, yearMonth };
     }
     if (debouncedMedSearch.length >= 2) {
-      return { search: debouncedMedSearch, granularities: heatGranularities };
+      return { search: debouncedMedSearch, granularities: heatGranularities, yearMonth };
     }
     return null;
-  }, [selectedMedicationId, debouncedMedSearch, heatGranularities]);
+  }, [selectedMedicationId, debouncedMedSearch, heatGranularities, yearMonth]);
 
   const { data: heatData, isLoading: heatLoading } = trpc.map.medicationHeatmap.useQuery(
     heatQueryInput!,
@@ -1268,23 +1271,23 @@ export default function MapView() {
   );
 
   const heatPayload = useMemo((): HeatPayload | null => {
-    if (!heatData || !("layers" in heatData)) return null;
+    if (!heatData || !("layers" in heatData) || !heatData.layers) return null;
     const layers = heatData.layers;
     const hasData =
-      layers.state.length > 0
-      || layers.city.length > 0
-      || layers.pharmacy.length > 0
+      (layers.state?.length ?? 0) > 0
+      || (layers.city?.length ?? 0) > 0
+      || (layers.pharmacy?.length ?? 0) > 0
       || (heatData.pharmacies?.length ?? 0) > 0;
     if (!hasData) return null;
     return {
       granularities: heatData.granularities as HeatGranularity[],
       layers: {
-        state: layers.state,
-        city: layers.city,
-        pharmacy: layers.pharmacy,
+        state: layers.state ?? [],
+        city: layers.city ?? [],
+        pharmacy: layers.pharmacy ?? [],
       },
       pharmacies: heatData.pharmacies ?? [],
-      maxValue: heatData.maxValue,
+      maxValue: heatData.maxValue ?? 0,
       estimated: Boolean(heatData.estimated),
     };
   }, [heatData]);
@@ -1730,6 +1733,22 @@ export default function MapView() {
                 );
               })}
             </div>
+            {availableMonths && availableMonths.length > 1 && (
+              <select
+                value={yearMonth ?? ""}
+                onChange={(e) => setYearMonth(e.target.value || undefined)}
+                className="rounded-md border bg-background px-2 py-1 text-xs shrink-0"
+                title="Filtrar por mês"
+              >
+                <option value="">Todos os meses</option>
+                {[...availableMonths].reverse().map((ym) => {
+                  const ms = ["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
+                  const m = parseInt(ym.slice(4, 6), 10);
+                  const label = `${ms[m - 1] ?? ym.slice(4,6)}/${ym.slice(0, 4)}`;
+                  return <option key={ym} value={ym}>{label}</option>;
+                })}
+              </select>
+            )}
             {(activeMedicationTitle || (heatLoading && heatQueryInput != null)) && (
               <div
                 className="flex max-w-[min(14rem,28vw)] items-center shrink-0 pl-2.5 ml-0.5 border-l border-border"
