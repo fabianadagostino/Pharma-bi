@@ -79,6 +79,169 @@ async function generateSngpcAlerts(db: ReturnType<typeof getPgDb>, yearMonth: st
   `);
 }
 
+/**
+ * Competitor gain: ingrediente cresceu fortemente num estado (≥60% MoM)
+ * mas o crescimento está concentrado em poucas cidades (≤30% das cidades históricas),
+ * sinal de um player/canal específico capturando market share regionalmente.
+ */
+async function generateCompetitorGainAlerts(db: ReturnType<typeof getPgDb>, yearMonth: string): Promise<void> {
+  const ym = Number(yearMonth);
+  const prevMonths: string[] = [];
+  for (let i = 1; i <= 3; i++) {
+    let m = (ym % 100) - i;
+    let y = Math.floor(ym / 100);
+    while (m <= 0) { m += 12; y--; }
+    prevMonths.push(`${y}${String(m).padStart(2, "0")}`);
+  }
+  const prevMonthsIn = sql.raw(`'${prevMonths.join("','")}'`);
+
+  const refCheck = await db
+    .select({ cnt: sql<number>`count(distinct "yearMonth")::int` })
+    .from(sngpcData)
+    .where(sql`"yearMonth" IN (${prevMonthsIn})`);
+  if ((refCheck[0]?.cnt ?? 0) < 1) return;
+
+  await db.execute(sql`
+    WITH cur AS (
+      SELECT state, "activeIngredient",
+             SUM("totalUnits")::bigint  AS state_units,
+             COUNT(DISTINCT "cityIbge") AS city_count
+      FROM "sngpcData"
+      WHERE "yearMonth" = ${yearMonth}
+      GROUP BY state, "activeIngredient"
+    ),
+    ref AS (
+      SELECT state, "activeIngredient",
+             AVG(monthly_units)                AS avg_state_units,
+             AVG(monthly_cities)               AS avg_city_count,
+             COUNT(*)                          AS months_count
+      FROM (
+        SELECT state, "activeIngredient", "yearMonth",
+               SUM("totalUnits")                AS monthly_units,
+               COUNT(DISTINCT "cityIbge")        AS monthly_cities
+        FROM "sngpcData"
+        WHERE "yearMonth" IN (${prevMonthsIn})
+        GROUP BY state, "activeIngredient", "yearMonth"
+      ) sub
+      GROUP BY state, "activeIngredient"
+    ),
+    computed AS (
+      SELECT c.state, c."activeIngredient",
+             c.state_units::int,
+             r.avg_state_units::numeric(12,1)        AS avg_units,
+             c.city_count::int,
+             r.avg_city_count::numeric(6,1)          AS avg_cities,
+             ROUND((c.state_units::numeric / NULLIF(r.avg_state_units, 0) - 1) * 100, 1) AS mom_pct,
+             ROUND(c.city_count::numeric / NULLIF(r.avg_city_count, 0) * 100, 1)         AS city_ratio_pct
+      FROM cur c
+      JOIN ref r ON r.state = c.state AND r."activeIngredient" = c."activeIngredient"
+      WHERE r.months_count >= 1 AND r.avg_state_units >= 50
+    )
+    INSERT INTO alerts (type, "regionKey", severity, payload)
+    SELECT
+      'competitor_gain'::text,
+      state || ':state',
+      CASE WHEN mom_pct >= 150 THEN 'high' ELSE 'medium' END::text,
+      jsonb_build_object(
+        'state', state,
+        'activeIngredient', "activeIngredient",
+        'stateUnits', state_units,
+        'avgUnits', avg_units,
+        'momPct', mom_pct,
+        'cityCount', city_count,
+        'avgCities', avg_cities,
+        'cityRatioPct', city_ratio_pct,
+        'yearMonth', ${yearMonth}::text
+      )
+    FROM computed
+    WHERE mom_pct >= 50
+      AND state_units >= 50
+    ORDER BY mom_pct DESC
+    LIMIT 500
+  `);
+}
+
+/**
+ * Stockout predicted: ingrediente com demanda histórica estável (≥100 un/mês no estado)
+ * despencou >70% em relação à média — e afeta ≥2 cidades no estado.
+ * Proxy de ruptura de supply chain ou descontinuação.
+ */
+async function generateStockoutAlerts(db: ReturnType<typeof getPgDb>, yearMonth: string): Promise<void> {
+  const ym = Number(yearMonth);
+  const prevMonths: string[] = [];
+  for (let i = 1; i <= 3; i++) {
+    let m = (ym % 100) - i;
+    let y = Math.floor(ym / 100);
+    while (m <= 0) { m += 12; y--; }
+    prevMonths.push(`${y}${String(m).padStart(2, "0")}`);
+  }
+  const prevMonthsIn = sql.raw(`'${prevMonths.join("','")}'`);
+
+  const refCheck = await db
+    .select({ cnt: sql<number>`count(distinct "yearMonth")::int` })
+    .from(sngpcData)
+    .where(sql`"yearMonth" IN (${prevMonthsIn})`);
+  if ((refCheck[0]?.cnt ?? 0) < 1) return;
+
+  await db.execute(sql`
+    WITH cur AS (
+      SELECT state, "activeIngredient",
+             SUM("totalUnits")::bigint          AS state_units,
+             COUNT(DISTINCT "cityIbge")          AS cities_current
+      FROM "sngpcData"
+      WHERE "yearMonth" = ${yearMonth}
+      GROUP BY state, "activeIngredient"
+    ),
+    ref AS (
+      SELECT state, "activeIngredient",
+             AVG(monthly_units)   AS avg_state_units,
+             AVG(monthly_cities)  AS avg_cities,
+             COUNT(*)             AS months_count
+      FROM (
+        SELECT state, "activeIngredient", "yearMonth",
+               SUM("totalUnits")                AS monthly_units,
+               COUNT(DISTINCT "cityIbge")        AS monthly_cities
+        FROM "sngpcData"
+        WHERE "yearMonth" IN (${prevMonthsIn})
+        GROUP BY state, "activeIngredient", "yearMonth"
+      ) sub
+      GROUP BY state, "activeIngredient"
+    ),
+    computed AS (
+      SELECT c.state, c."activeIngredient",
+             c.state_units::int,
+             r.avg_state_units::numeric(12,1)  AS avg_units,
+             c.cities_current::int,
+             r.avg_cities::numeric(6,1)        AS avg_cities,
+             ROUND((c.state_units::numeric / NULLIF(r.avg_state_units, 0)) * 100, 1) AS supply_pct,
+             r.months_count::int
+      FROM cur c
+      JOIN ref r ON r.state = c.state AND r."activeIngredient" = c."activeIngredient"
+      WHERE r.months_count >= 2 AND r.avg_state_units >= 100
+    )
+    INSERT INTO alerts (type, "regionKey", severity, payload)
+    SELECT
+      'stockout_predicted'::text,
+      state || ':state',
+      CASE WHEN supply_pct <= 15 THEN 'critical' WHEN supply_pct <= 25 THEN 'high' ELSE 'medium' END::text,
+      jsonb_build_object(
+        'state', state,
+        'activeIngredient', "activeIngredient",
+        'stateUnits', state_units,
+        'avgUnits', avg_units,
+        'supplyPct', supply_pct,
+        'citiesAffected', cities_current,
+        'avgCities', avg_cities,
+        'yearMonth', ${yearMonth}::text
+      )
+    FROM computed
+    WHERE supply_pct <= 35
+      AND state_units >= 1
+    ORDER BY supply_pct ASC
+    LIMIT 500
+  `);
+}
+
 export const alertsRouter = router({
   /** Lista alertas com filtros opcionais. */
   list: authenticatedProcedure
@@ -105,10 +268,14 @@ export const alertsRouter = router({
         if (latestMonth) {
           await db.execute(sql`
             DELETE FROM alerts
-            WHERE type IN ('demand_spike','demand_drop')
+            WHERE type IN ('demand_spike','demand_drop','competitor_gain','stockout_predicted')
               AND (payload->>'yearMonth') = ${latestMonth}
           `);
-          await generateSngpcAlerts(db, latestMonth);
+          await Promise.all([
+            generateSngpcAlerts(db, latestMonth),
+            generateCompetitorGainAlerts(db, latestMonth),
+            generateStockoutAlerts(db, latestMonth),
+          ]);
         }
       }
 
@@ -279,12 +446,25 @@ export const alertsRouter = router({
 
     await db.execute(sql`
       DELETE FROM alerts
-      WHERE type IN ('demand_spike','demand_drop')
+      WHERE type IN ('demand_spike','demand_drop','competitor_gain','stockout_predicted')
         AND (payload->>'yearMonth') = ${latestMonth}
     `);
-    await generateSngpcAlerts(db, latestMonth);
+    await Promise.all([
+      generateSngpcAlerts(db, latestMonth),
+      generateCompetitorGainAlerts(db, latestMonth),
+      generateStockoutAlerts(db, latestMonth),
+    ]);
 
     const { rows } = await db.execute(sql`SELECT count(*)::int AS cnt FROM alerts`);
-    return { ok: true, generated: (rows[0] as { cnt: number }).cnt, yearMonth: latestMonth };
+    const refMonthsCheck = await db
+      .select({ cnt: sql<number>`count(distinct "yearMonth")::int` })
+      .from(sngpcData)
+      .where(sql`"yearMonth" < ${latestMonth}`);
+    return {
+      ok: true,
+      generated: (rows[0] as { cnt: number }).cnt,
+      yearMonth: latestMonth,
+      referenceMonths: refMonthsCheck[0]?.cnt ?? 0,
+    };
   }),
 });

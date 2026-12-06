@@ -71,14 +71,22 @@ function AlertCard({
   const Icon = ALERT_TYPE_ICONS[type] ?? AlertTriangle;
   const p = item.payload ?? {};
 
-  const cityLabel = item.municipalityName
-    ? `${item.municipalityName} (${p.state ?? ""})`
-    : p.state ? `${p.cityIbge ?? ""}  — ${p.state}` : null;
+  const isStateLevelAlert = type === "competitor_gain" || type === "stockout_predicted";
+
+  const cityLabel = isStateLevelAlert
+    ? (p.state ? `Estado: ${p.state}` : null)
+    : item.municipalityName
+      ? `${item.municipalityName} (${p.state ?? ""})`
+      : p.state ? `${p.cityIbge ?? ""}  — ${p.state}` : null;
 
   const ratio = p.ratio ? parseFloat(String(p.ratio)) : null;
   const ratioLabel = ratio != null
     ? `${ratio.toFixed(1)}× ${type === "demand_spike" ? "acima" : "abaixo"} da média`
-    : null;
+    : type === "competitor_gain" && p.momPct != null
+      ? `+${Number(p.momPct).toFixed(1)}% MoM em ${p.cityCount ?? "?"} cidades`
+      : type === "stockout_predicted" && p.supplyPct != null
+      ? `${Number(p.supplyPct).toFixed(0)}% do volume histórico — ${p.citiesAffected ?? "?"} cidades afetadas`
+      : null;
 
   return (
     <div className={`rounded-lg border p-4 ${item.acknowledged ? "opacity-50" : ""} ${SEVERITY_COLORS[severity] ?? ""}`}>
@@ -127,8 +135,32 @@ function AlertCard({
       {expanded && (
         <div className="mt-3 pt-3 border-t border-black/10 text-xs space-y-1">
           {!!p.yearMonth && <p><span className="opacity-70">Período:</span> {formatYM(String(p.yearMonth))}</p>}
+          {/* demand_spike / demand_drop */}
           {p.units != null && <p><span className="opacity-70">Unidades (mês):</span> {Number(p.units).toLocaleString("pt-BR")}</p>}
-          {p.avgUnits != null && <p><span className="opacity-70">Média histórica:</span> {Number(p.avgUnits).toLocaleString("pt-BR", { maximumFractionDigits: 0 })}</p>}
+          {p.avgUnits != null && type !== "competitor_gain" && type !== "stockout_predicted" && (
+            <p><span className="opacity-70">Média histórica:</span> {Number(p.avgUnits).toLocaleString("pt-BR", { maximumFractionDigits: 0 })}</p>
+          )}
+          {/* competitor_gain */}
+          {type === "competitor_gain" && p.stateUnits != null && (
+            <p><span className="opacity-70">Volume estado:</span> {Number(p.stateUnits).toLocaleString("pt-BR")} un.</p>
+          )}
+          {type === "competitor_gain" && p.avgUnits != null && (
+            <p><span className="opacity-70">Média histórica estado:</span> {Number(p.avgUnits).toLocaleString("pt-BR", { maximumFractionDigits: 0 })} un.</p>
+          )}
+          {type === "competitor_gain" && p.cityCount != null && p.avgCities != null && (
+            <p><span className="opacity-70">Cidades:</span> {Number(p.cityCount)} atual vs {Number(p.avgCities).toFixed(0)} média — concentração regional</p>
+          )}
+          {/* stockout_predicted */}
+          {type === "stockout_predicted" && p.stateUnits != null && (
+            <p><span className="opacity-70">Volume atual:</span> {Number(p.stateUnits).toLocaleString("pt-BR")} un.</p>
+          )}
+          {type === "stockout_predicted" && p.avgUnits != null && (
+            <p><span className="opacity-70">Média histórica:</span> {Number(p.avgUnits).toLocaleString("pt-BR", { maximumFractionDigits: 0 })} un.</p>
+          )}
+          {type === "stockout_predicted" && p.citiesAffected != null && (
+            <p><span className="opacity-70">Cidades afetadas:</span> {Number(p.citiesAffected)}</p>
+          )}
+          {/* links cruzados */}
           {!!p.activeIngredient && !!p.cityIbge && (
             <div className="mt-2">
               <Link
@@ -136,6 +168,16 @@ function AlertCard({
                 className="inline-flex items-center gap-1 text-xs underline opacity-80 hover:opacity-100"
               >
                 Ver no Mercado Relativo →
+              </Link>
+            </div>
+          )}
+          {!!p.activeIngredient && isStateLevelAlert && (
+            <div className="mt-2">
+              <Link
+                href={`/precos?search=${encodeURIComponent(String(p.activeIngredient))}`}
+                className="inline-flex items-center gap-1 text-xs underline opacity-80 hover:opacity-100"
+              >
+                Ver preços e tendência →
               </Link>
             </div>
           )}
