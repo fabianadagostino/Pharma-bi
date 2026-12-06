@@ -20,6 +20,15 @@ export default function Admin() {
   const [showUsers, setShowUsers] = useState(false);
   const [alertMsg, setAlertMsg] = useState<string | null>(null);
   const [planMsg, setPlanMsg] = useState<string | null>(null);
+  const [broadcastMsg, setBroadcastMsg] = useState<string | null>(null);
+
+  const broadcastDigest = trpc.admin.broadcastDigest.useMutation({
+    onSuccess: (r) => {
+      setBroadcastMsg(r.ok
+        ? `Enviado para ${r.sent} usuários (${r.skipped} já receberam hoje)`
+        : r.message ?? "Erro");
+    },
+  });
 
   const regenerate = trpc.admin.regenerateAlerts.useMutation({
     onSuccess: (r) => {
@@ -79,7 +88,7 @@ export default function Admin() {
         <p className="text-xs text-muted-foreground">
           Recalcula demand_spike / demand_drop a partir do mês mais recente no banco.
         </p>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
             disabled={regenerate.isPending}
@@ -89,10 +98,25 @@ export default function Admin() {
             <RefreshCw className={`h-4 w-4 ${regenerate.isPending ? "animate-spin" : ""}`} />
             {regenerate.isPending ? "Recalculando…" : "Regenerar alertas"}
           </button>
+          <button
+            type="button"
+            disabled={broadcastDigest.isPending}
+            onClick={() => { setBroadcastMsg(null); broadcastDigest.mutate(); }}
+            className="flex items-center gap-1.5 px-4 py-2 rounded-md border bg-background text-sm font-medium hover:bg-muted disabled:opacity-60 transition-colors"
+          >
+            <Mail className={`h-4 w-4 ${broadcastDigest.isPending ? "animate-pulse" : ""}`} />
+            {broadcastDigest.isPending ? "Enviando…" : "Enviar digest para todos"}
+          </button>
           {alertMsg && (
             <span className={`text-sm flex items-center gap-1 ${alertMsg.startsWith("Erro") || alertMsg.startsWith("Dados") ? "text-red-600" : "text-green-600"}`}>
               {alertMsg.startsWith("Erro") || alertMsg.startsWith("Dados") ? <AlertTriangle className="h-4 w-4" /> : <Check className="h-4 w-4" />}
               {alertMsg}
+            </span>
+          )}
+          {broadcastMsg && (
+            <span className="text-sm flex items-center gap-1 text-green-600">
+              <Check className="h-4 w-4" />
+              {broadcastMsg}
             </span>
           )}
         </div>

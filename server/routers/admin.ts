@@ -3,6 +3,7 @@ import { desc, eq, sql } from "drizzle-orm";
 import { adminProcedure, router } from "../_core/trpc";
 import { alerts, emailLog, sngpcData, users } from "../../drizzle-pg/schema";
 import { getPgDb } from "../db-pg";
+import { sendEmail, buildAlertDigestHtml } from "../email";
 
 export const adminRouter = router({
   /** Resumo geral da plataforma para o painel admin. */
@@ -206,4 +207,56 @@ export const adminRouter = router({
       }
       return { ok: true };
     }),
+
+  /**
+   * Envia digest de alertas para todos os usuários com email ativo (não opt-out).
+   * Usa dedupe por usuário/dia — não reenvia se já enviado hoje.
+   */
+  broadcastDigest: adminProcedure.mutation(async () => {
+    const db = getPgDb();
+    const unread = await db
+      .select()
+      .from(alerts)
+      .where(eq(alerts.acknowledged, false))
+      .orderBy(sql`CASE severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END`)
+      .limit(50);
+
+    if (unread.length === 0) return { ok: false, message: "Nenhum alerta não reconhecido." };
+
+    const recipients = await db
+      .select({ id: users.id, email: users.email, name: users.name })
+      .from(users)
+      .where(sql`email IS NOT NULL AND "emailOptOut" = false`);
+
+    const appUrl = process.env.APP_URL ?? "https://pharmabi.com.br";
+    const today = new Date().toISOString().slice(0, 10);
+    const digestItems = unread.map((a) => {
+      const p = (a.payload as Record<string, unknown> | null) ?? {};
+      return {
+        type: a.type ?? "",
+        severity: a.severity ?? "",
+        activeIngredient: p.activeIngredient as string | undefined,
+        state: p.state as string | undefined,
+        ratio: p.ratio != null ? Number(p.ratio) : undefined,
+        units: p.units != null ? Number(p.units) : undefined,
+        yearMonth: p.yearMonth as string | undefined,
+      };
+    });
+    const html = buildAlertDigestHtml(digestItems, appUrl);
+
+    let sent = 0;
+    let skipped = 0;
+    for (const u of recipients) {
+      if (!u.email) continue;
+      const ok = await sendEmail({
+        to: u.email,
+        subject: `[Pharma BI] ${unread.length} alerta(s) aguardando revisão`,
+        html,
+        dedupeKey: `alert-digest:${u.email}:${today}`,
+      });
+      if (ok) sent++; else skipped++;
+    }
+
+    return { ok: true, sent, skipped, total: recipients.length };
+  }),
 });

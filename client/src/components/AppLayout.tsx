@@ -12,8 +12,11 @@ import {
   TrendingUp,
   Settings,
   Shield,
+  Sun,
+  Moon,
 } from "lucide-react";
 import { useState } from "react";
+import { useTheme } from "next-themes";
 import { cn } from "@/lib/utils";
 
 const NAV_ITEMS = [
@@ -34,6 +37,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const [location] = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
   const meQuery = trpc.auth.me.useQuery();
+  const { theme, setTheme } = useTheme();
   const user = meQuery.data;
   const { data: alertsSummary } = trpc.alerts.summary.useQuery(undefined, {
     refetchInterval: 60_000,
@@ -117,6 +121,13 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
               <p className="text-sm font-medium truncate">{user?.name}</p>
               <p className="text-xs text-muted-foreground truncate">{user?.email}</p>
             </div>
+            <button
+              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+              className="text-muted-foreground hover:text-foreground"
+              title={theme === "dark" ? "Modo claro" : "Modo escuro"}
+            >
+              {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
             <button
               onClick={() => window.location.href = "/login"}
               className="text-muted-foreground hover:text-foreground"
