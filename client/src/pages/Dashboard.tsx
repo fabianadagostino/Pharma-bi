@@ -123,6 +123,7 @@ export default function Dashboard() {
   const { data: topIngredients } = trpc.dashboard.topIngredients.useQuery();
   const { data: alertsSummary } = trpc.dashboard.alertsSummary.useQuery();
   const { data: topStates } = trpc.dashboard.topStates.useQuery();
+  const { data: topMovers } = trpc.pricing.topMovers.useQuery({ limit: 10 });
 
   if (isLoading) {
     return (
@@ -375,6 +376,47 @@ export default function Dashboard() {
           )}
         </div>
       </div>
+
+      {/* Top Movers — crescimento e queda mês a mês */}
+      {topMovers && (topMovers.gainers.length > 0 || topMovers.losers.length > 0) && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="bg-card border rounded-lg p-5">
+            <h2 className="text-sm font-semibold mb-1 flex items-center gap-1.5">
+              <TrendingUp className="h-4 w-4 text-green-600" />
+              Maior crescimento (MoM)
+              {topMovers.currentMonth && (
+                <span className="text-xs text-muted-foreground font-normal ml-auto">
+                  {topMovers.prevMonth?.slice(4)}/{topMovers.prevMonth?.slice(0,4)} → {topMovers.currentMonth.slice(4)}/{topMovers.currentMonth.slice(0,4)}
+                </span>
+              )}
+            </h2>
+            <div className="mt-2 space-y-1">
+              {topMovers.gainers.slice(0, 8).map((r) => (
+                <div key={r.activeIngredient} className="flex items-center gap-2 text-xs py-0.5">
+                  <span className="flex-1 truncate font-medium">{r.activeIngredient}</span>
+                  <span className="tabular-nums text-green-600 font-semibold">+{r.momPct.toFixed(1)}%</span>
+                  <span className="tabular-nums text-muted-foreground w-20 text-right">{r.currentUnits.toLocaleString("pt-BR")} un.</span>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="bg-card border rounded-lg p-5">
+            <h2 className="text-sm font-semibold mb-1 flex items-center gap-1.5">
+              <TrendingDown className="h-4 w-4 text-red-600" />
+              Maior queda (MoM)
+            </h2>
+            <div className="mt-2 space-y-1">
+              {topMovers.losers.slice(0, 8).map((r) => (
+                <div key={r.activeIngredient} className="flex items-center gap-2 text-xs py-0.5">
+                  <span className="flex-1 truncate font-medium">{r.activeIngredient}</span>
+                  <span className="tabular-nums text-red-600 font-semibold">{r.momPct.toFixed(1)}%</span>
+                  <span className="tabular-nums text-muted-foreground w-20 text-right">{r.currentUnits.toLocaleString("pt-BR")} un.</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Categorias e fabricantes */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

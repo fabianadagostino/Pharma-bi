@@ -312,4 +312,63 @@ export const pricingRouter = router({
         })),
       };
     }),
+
+  /**
+   * Top princípios ativos em crescimento (mês atual vs anterior).
+   * Retorna ingredientes com maior variação MoM positiva e negativa.
+   */
+  topMovers: authenticatedProcedure
+    .input(z.object({ limit: z.number().min(1).max(30).default(15) }))
+    .query(async ({ input }) => {
+      const db = getPgDb();
+
+      const months = await db.execute(sql`
+        SELECT DISTINCT "yearMonth" FROM "sngpcData"
+        ORDER BY "yearMonth" DESC LIMIT 2
+      `);
+
+      const monthRows = months.rows as Array<{ yearMonth: string }>;
+      if (monthRows.length < 2) {
+        return { currentMonth: null, prevMonth: null, gainers: [], losers: [] };
+      }
+
+      const [currentMonth, prevMonth] = [monthRows[0]!.yearMonth, monthRows[1]!.yearMonth];
+
+      const rows = await db.execute(sql`
+        WITH current_m AS (
+          SELECT "activeIngredient", SUM("totalUnits")::bigint AS units
+          FROM "sngpcData" WHERE "yearMonth" = ${currentMonth}
+          GROUP BY "activeIngredient"
+        ),
+        prev_m AS (
+          SELECT "activeIngredient", SUM("totalUnits")::bigint AS units
+          FROM "sngpcData" WHERE "yearMonth" = ${prevMonth}
+          GROUP BY "activeIngredient"
+        )
+        SELECT
+          c."activeIngredient",
+          c.units AS current_units,
+          p.units AS prev_units,
+          ROUND(((c.units::numeric - p.units::numeric) / NULLIF(p.units::numeric, 0)) * 100, 1) AS mom_pct
+        FROM current_m c
+        JOIN prev_m p ON p."activeIngredient" = c."activeIngredient"
+        WHERE p.units >= 500 AND c.units >= 500
+        ORDER BY mom_pct DESC
+      `);
+
+      type MoverRow = { activeIngredient: string; current_units: string; prev_units: string; mom_pct: string };
+      const all = (rows.rows as MoverRow[]).map((r) => ({
+        activeIngredient: r.activeIngredient,
+        currentUnits: Number(r.current_units),
+        prevUnits: Number(r.prev_units),
+        momPct: parseFloat(r.mom_pct),
+      }));
+
+      return {
+        currentMonth,
+        prevMonth,
+        gainers: all.filter((r) => r.momPct > 0).slice(0, input.limit),
+        losers: all.filter((r) => r.momPct < 0).reverse().slice(0, input.limit),
+      };
+    }),
 });

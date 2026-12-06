@@ -10,6 +10,7 @@ import RelativeMarket from "@/pages/RelativeMarket";
 import Medications from "@/pages/Medications";
 import Alerts from "@/pages/Alerts";
 import Pricing from "@/pages/Pricing";
+import Settings from "@/pages/Settings";
 import NotFound from "@/pages/NotFound";
 
 export default function App() {
@@ -28,6 +29,7 @@ export default function App() {
               <Route path="/medications" component={Medications} />
               <Route path="/alerts" component={Alerts} />
               <Route path="/precos" component={Pricing} />
+              <Route path="/settings" component={Settings} />
               <Route component={NotFound} />
             </Switch>
           </AppLayout>

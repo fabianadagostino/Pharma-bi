@@ -1,8 +1,9 @@
 import { useState, useCallback } from "react";
-import { Search, Download, TrendingUp, TrendingDown, BarChart2, Package, Building2, X } from "lucide-react";
+import { Search, Download, TrendingUp, TrendingDown, BarChart2, Package, Building2, X, PieChart as PieIcon } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell,
+  PieChart, Pie, Legend,
 } from "recharts";
 
 function fmt(n: number, decimals = 2) {
@@ -43,6 +44,11 @@ export default function Pricing() {
   }, [debounceTimer]);
 
   const { data: pricing, isLoading } = trpc.pricing.competitorPricing.useQuery(
+    { search: debouncedSearch },
+    { enabled: debouncedSearch.length >= 2 },
+  );
+
+  const { data: mktShare } = trpc.pricing.manufacturerShare.useQuery(
     { search: debouncedSearch },
     { enabled: debouncedSearch.length >= 2 },
   );
@@ -204,6 +210,56 @@ export default function Pricing() {
                     <Bar dataKey="maxPmc" name="PMC máx" fill="#3b82f6" radius={[0, 2, 2, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
+              </div>
+            )}
+
+            {/* Market share SNGPC por fabricante */}
+            {mktShare?.found && mktShare.shares.length > 0 && (
+              <div className="rounded-xl border bg-card p-4">
+                <h3 className="text-sm font-semibold mb-1 flex items-center gap-1.5">
+                  <PieIcon className="h-4 w-4" />
+                  Share de volume SNGPC por fabricante
+                  <span className="text-xs font-normal text-muted-foreground ml-1">
+                    ({mktShare.totalUnits.toLocaleString("pt-BR")} un. totais)
+                  </span>
+                </h3>
+                <p className="text-xs text-muted-foreground mb-3">
+                  Volume agregado SNGPC (canal controlado/antimicrobianos).
+                </p>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
+                  <ResponsiveContainer width="100%" height={200}>
+                    <PieChart>
+                      <Pie
+                        data={mktShare.shares.slice(0, 8).map((s) => ({
+                          name: s.manufacturer.length > 22 ? s.manufacturer.slice(0, 22) + "…" : s.manufacturer,
+                          value: s.units,
+                        }))}
+                        cx="50%"
+                        cy="50%"
+                        innerRadius={50}
+                        outerRadius={80}
+                        paddingAngle={2}
+                        dataKey="value"
+                      >
+                        {mktShare.shares.slice(0, 8).map((_, idx) => (
+                          <Cell key={idx} fill={COLORS[idx % COLORS.length]} />
+                        ))}
+                      </Pie>
+                      <Tooltip formatter={(v) => [fmtK(Number(v)) + " un.", "Volume"]} />
+                      <Legend iconSize={10} wrapperStyle={{ fontSize: 11 }} />
+                    </PieChart>
+                  </ResponsiveContainer>
+                  <div className="space-y-1 text-xs">
+                    {mktShare.shares.slice(0, 8).map((s, idx) => (
+                      <div key={s.manufacturer} className="flex items-center gap-2">
+                        <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: COLORS[idx % COLORS.length] }} />
+                        <span className="flex-1 truncate">{s.manufacturer}</span>
+                        <span className="tabular-nums font-semibold">{s.sharePct.toFixed(1)}%</span>
+                        <span className="tabular-nums text-muted-foreground">{fmtK(s.units)} un.</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
               </div>
             )}
 

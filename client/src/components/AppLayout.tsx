@@ -10,6 +10,7 @@ import {
   Menu,
   X,
   TrendingUp,
+  Settings,
 } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
@@ -21,6 +22,7 @@ const NAV_ITEMS = [
   { href: "/precos", label: "Preços CMED", icon: TrendingUp },
   { href: "/medications", label: "Medicamentos", icon: Pill },
   { href: "/alerts", label: "Alertas", icon: Bell },
+  { href: "/settings", label: "Configurações", icon: Settings },
 ];
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
