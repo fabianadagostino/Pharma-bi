@@ -371,4 +371,52 @@ export const pricingRouter = router({
         losers: all.filter((r) => r.momPct < 0).reverse().slice(0, input.limit),
       };
     }),
+
+  /**
+   * Série temporal de volume SNGPC para um princípio ativo.
+   * Retorna agregado mensal (todos os municípios + UFs).
+   */
+  moleculeTrend: authenticatedProcedure
+    .input(
+      z.object({
+        search: z.string().min(2),
+        state: z.string().length(2).optional(),
+      }),
+    )
+    .query(async ({ input }) => {
+      const db = getPgDb();
+      const searchWhere = medicationSearchWhere(input.search.trim());
+      if (!searchWhere) return { found: false as const, trend: [] };
+
+      const [med] = await db
+        .select({ activeIngredient: medications.activeIngredient, name: medications.name })
+        .from(medications)
+        .where(searchWhere)
+        .limit(1);
+
+      if (!med) return { found: false as const, trend: [] };
+
+      const token = primaryIngredientToken(med.activeIngredient);
+      const filters = [ilike(sngpcData.activeIngredient, `%${token}%`)];
+      if (input.state) filters.push(eq(sngpcData.state, input.state));
+
+      const rows = await db.execute(sql`
+        SELECT "yearMonth", SUM("totalUnits")::bigint AS units
+        FROM "sngpcData"
+        WHERE "activeIngredient" ILIKE ${'%' + token + '%'}
+          ${input.state ? sql`AND state = ${input.state}` : sql``}
+        GROUP BY "yearMonth"
+        ORDER BY "yearMonth" ASC
+      `);
+
+      return {
+        found: true as const,
+        activeIngredient: med.activeIngredient,
+        medicationName: med.name,
+        trend: (rows.rows as Array<{ yearMonth: string; units: string }>).map((r) => ({
+          yearMonth: r.yearMonth,
+          units: Number(r.units),
+        })),
+      };
+    }),
 });

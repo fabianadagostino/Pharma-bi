@@ -3,7 +3,7 @@ import { Search, Download, TrendingUp, TrendingDown, BarChart2, Package, Buildin
 import { trpc } from "@/lib/trpc";
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell,
-  PieChart, Pie, Legend,
+  PieChart, Pie, Legend, AreaChart, Area,
 } from "recharts";
 
 function fmt(n: number, decimals = 2) {
@@ -35,13 +35,20 @@ export default function Pricing() {
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [debounceTimer, setDebounceTimer] = useState<ReturnType<typeof setTimeout> | null>(null);
+  const [showSuggestions, setShowSuggestions] = useState(false);
 
   const handleSearch = useCallback((v: string) => {
     setSearch(v);
+    setShowSuggestions(true);
     if (debounceTimer) clearTimeout(debounceTimer);
     const t = setTimeout(() => setDebouncedSearch(v.trim()), 400);
     setDebounceTimer(t);
   }, [debounceTimer]);
+
+  const { data: suggestions } = trpc.medications.list.useQuery(
+    { search: search.trim() || undefined, limit: 8, offset: 0 },
+    { enabled: search.trim().length >= 2 && showSuggestions },
+  );
 
   const { data: pricing, isLoading } = trpc.pricing.competitorPricing.useQuery(
     { search: debouncedSearch },
@@ -49,6 +56,11 @@ export default function Pricing() {
   );
 
   const { data: mktShare } = trpc.pricing.manufacturerShare.useQuery(
+    { search: debouncedSearch },
+    { enabled: debouncedSearch.length >= 2 },
+  );
+
+  const { data: trend } = trpc.pricing.moleculeTrend.useQuery(
     { search: debouncedSearch },
     { enabled: debouncedSearch.length >= 2 },
   );
@@ -108,12 +120,14 @@ export default function Pricing() {
         )}
       </div>
 
-      {/* Busca */}
+      {/* Busca com autocomplete */}
       <div className="relative max-w-sm">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
         <input
           value={search}
           onChange={(e) => handleSearch(e.target.value)}
+          onFocus={() => setShowSuggestions(true)}
+          onBlur={() => setTimeout(() => setShowSuggestions(false), 150)}
           placeholder="Buscar por princípio ativo (ex.: sertralina)"
           className="w-full pl-9 pr-8 py-2 text-sm rounded-md border bg-background focus:outline-none focus:ring-2 focus:ring-ring"
         />
@@ -121,10 +135,31 @@ export default function Pricing() {
           <button
             type="button"
             className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-            onClick={() => { setSearch(""); setDebouncedSearch(""); }}
+            onClick={() => { setSearch(""); setDebouncedSearch(""); setShowSuggestions(false); }}
           >
             <X className="h-4 w-4" />
           </button>
+        )}
+        {showSuggestions && (suggestions?.items.length ?? 0) > 0 && (
+          <ul className="absolute top-full left-0 right-0 mt-1 z-20 max-h-56 overflow-auto rounded-md border bg-popover text-sm shadow-md">
+            {suggestions!.items.map((m) => (
+              <li key={m.id}>
+                <button
+                  type="button"
+                  className="w-full text-left px-3 py-2 hover:bg-muted"
+                  onClick={() => {
+                    const name = m.activeIngredient ?? m.name;
+                    setSearch(name);
+                    setDebouncedSearch(name);
+                    setShowSuggestions(false);
+                  }}
+                >
+                  <span className="font-medium">{m.name}</span>
+                  <span className="block text-xs text-muted-foreground">{m.activeIngredient}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
         )}
       </div>
 
@@ -260,6 +295,38 @@ export default function Pricing() {
                     ))}
                   </div>
                 </div>
+              </div>
+            )}
+
+            {/* Tendência de volume SNGPC */}
+            {trend?.found && trend.trend.length > 1 && (
+              <div className="rounded-xl border bg-card p-4">
+                <h3 className="text-sm font-semibold mb-3 flex items-center gap-1.5">
+                  <TrendingUp className="h-4 w-4 text-blue-500" />
+                  Tendência de volume SNGPC
+                  <span className="text-xs font-normal text-muted-foreground ml-1">
+                    {trend.trend.length} meses
+                  </span>
+                </h3>
+                <ResponsiveContainer width="100%" height={160}>
+                  <AreaChart data={trend.trend.map((r) => ({
+                    mes: `${r.yearMonth.slice(4)}/${r.yearMonth.slice(0, 4)}`,
+                    units: r.units,
+                  }))} margin={{ left: 0, right: 8, top: 4, bottom: 4 }}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                    <XAxis dataKey="mes" tick={{ fontSize: 10 }} interval="preserveStartEnd" />
+                    <YAxis tickFormatter={(v) => fmtK(v)} tick={{ fontSize: 10 }} width={48} />
+                    <Tooltip formatter={(v) => [fmtK(Number(v)) + " un.", "Volume SNGPC"]} />
+                    <Area
+                      type="monotone"
+                      dataKey="units"
+                      stroke="#3b82f6"
+                      fill="#3b82f620"
+                      strokeWidth={2}
+                      dot={false}
+                    />
+                  </AreaChart>
+                </ResponsiveContainer>
               </div>
             )}
 
