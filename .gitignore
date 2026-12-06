@@ -1,0 +1,51 @@
+# Node
+node_modules/
+dist/
+.pnpm-store/
+package-lock.json
+
+# Environment
+.env
+.env.local
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+npm-debug.log*
+
+# Build
+build/
+*.tsbuildinfo
+
+# Data
+*.db
+*.db-journal
+*.csv
+*.zip
+*.geojson
+*.sql
+!drizzle-pg/migrations/**/*.sql
+
+# Backups
+backups/
+
+# Playwright
+e2e/.auth/
+e2e/report/
+e2e/test-results/
+
+# Claude Code
+.claude/settings.json
+.claude/settings.local.json
+
+# Windows/WSL
+*:Zone.Identifier
