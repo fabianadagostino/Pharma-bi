@@ -6,21 +6,40 @@ import App from "./App";
 import "./index.css";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { httpBatchLink, httpLink, splitLink } from "@trpc/client";
+import { CSRF_COOKIE_NAME, CSRF_HEADER_NAME } from "@shared/const";
+
+function readCsrfCookie(): string | null {
+  const parts = document.cookie.split(";");
+  for (const part of parts) {
+    const t = part.trim();
+    if (!t.startsWith(`${CSRF_COOKIE_NAME}=`)) continue;
+    return decodeURIComponent(t.slice(CSRF_COOKIE_NAME.length + 1));
+  }
+  return null;
+}
+
+let csrfPromise: Promise<string> | null = null;
+function ensureCsrf(): Promise<string> {
+  const cached = readCsrfCookie();
+  if (cached) return Promise.resolve(cached);
+  if (!csrfPromise) {
+    csrfPromise = fetch("/api/csrf-token", { credentials: "include" })
+      .then((r) => r.json())
+      .then((d: { csrfToken?: string }) => {
+        csrfPromise = null;
+        return d.csrfToken || readCsrfCookie() || "";
+      });
+  }
+  return csrfPromise;
+}
 
 const createFetchFn = () => {
-  return (input: RequestInfo | URL, init?: RequestInit) => {
-    const nextInit: RequestInit = {
-      ...(init ?? {}),
-      credentials: "include",
-    };
-    if (init?.headers) {
-      const headers = new Headers(init.headers);
-      if (!headers.has("content-type")) headers.set("Content-Type", "application/json");
-      nextInit.headers = headers;
-    } else if (!(input instanceof Request)) {
-      nextInit.headers = { "Content-Type": "application/json" };
-    }
-    return globalThis.fetch(input, nextInit);
+  return async (input: RequestInfo | URL, init?: RequestInit) => {
+    const csrf = await ensureCsrf();
+    const headers = new Headers(init?.headers);
+    if (csrf) headers.set(CSRF_HEADER_NAME, csrf);
+    if (!headers.has("content-type") && init?.body) headers.set("Content-Type", "application/json");
+    return globalThis.fetch(input, { ...init, credentials: "include", headers });
   };
 };
 

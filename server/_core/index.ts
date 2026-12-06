@@ -73,6 +73,12 @@ async function startServer() {
   // Health check
   app.get("/healthz", (_req, res) => res.json({ status: "ok" }));
 
+  // CSRF token endpoint
+  app.get("/api/csrf-token", (req, res) => {
+    const token = ensureCsrfToken(req, res);
+    res.json({ csrfToken: token });
+  });
+
   // Auth routes com CSRF + rate limit
   app.use("/api/auth", authLimiter, csrfProtection);
 
@@ -100,7 +106,7 @@ async function startServer() {
 
   const PORT = Number(process.env.PORT) || 3002;
   server.listen(PORT, () => {
-    logger.info(`Pharma BI rodando em http://localhost:${PORT}`);
+    logger.info(`Pharma BI AI rodando em http://localhost:${PORT}`);
   });
 }
 

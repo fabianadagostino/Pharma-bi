@@ -43,7 +43,7 @@ export default function Login() {
       <div className="w-full max-w-sm p-8 bg-card rounded-lg border shadow-sm">
         <div className="flex items-center justify-center gap-2 mb-8">
           <Pill className="h-8 w-8 text-primary" />
-          <h1 className="text-2xl font-bold">Pharma BI</h1>
+          <h1 className="text-2xl font-bold">Pharma BI AI</h1>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">

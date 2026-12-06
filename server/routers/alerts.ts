@@ -1,8 +1,8 @@
 import { z } from "zod";
-import { protectedProcedure, router } from "../_core/trpc";
+import { authenticatedProcedure, router } from "../_core/trpc";
 
 export const alertsRouter = router({
-  list: protectedProcedure
+  list: authenticatedProcedure
     .input(
       z.object({
         type: z.enum(["stockout_predicted", "demand_spike", "demand_drop", "competitor_gain", "price_change"]).optional(),
@@ -15,7 +15,7 @@ export const alertsRouter = router({
       return { items: [], total: 0 };
     }),
 
-  acknowledge: protectedProcedure
+  acknowledge: authenticatedProcedure
     .input(z.object({ id: z.number() }))
     .mutation(async ({ input }) => {
       // TODO: implementar

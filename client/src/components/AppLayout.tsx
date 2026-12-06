@@ -42,7 +42,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         <div className="flex items-center justify-between p-4 border-b">
           <Link href="/" className="flex items-center gap-2 font-semibold text-lg">
             <Pill className="h-6 w-6 text-primary" />
-            <span>Pharma BI</span>
+            <span>Pharma BI AI</span>
           </Link>
           <button className="lg:hidden" onClick={() => setMobileOpen(false)}>
             <X className="h-5 w-5" />
@@ -99,7 +99,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           <button onClick={() => setMobileOpen(true)}>
             <Menu className="h-5 w-5" />
           </button>
-          <span className="ml-3 font-semibold">Pharma BI</span>
+          <span className="ml-3 font-semibold">Pharma BI AI</span>
         </header>
         <main className="flex-1 overflow-auto p-6">{children}</main>
       </div>

@@ -1,8 +1,49 @@
-import { Pill } from "lucide-react";
+import { useState } from "react";
+import { Pill, Search, ChevronLeft, ChevronRight, Shield, X } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 
+const CATEGORY_LABELS: Record<string, string> = {
+  generic: "Genérico",
+  similar: "Similar",
+  new: "Novo",
+  biological: "Biológico",
+  specific: "Específico",
+  phytotherapic: "Fitoterápico",
+  radiopharmaceutical: "Radiofármaco",
+  advanced_therapy: "Terapia Avançada",
+};
+
+const PAGE_SIZE = 25;
+
 export default function Medications() {
-  const { data, isLoading } = trpc.medications.list.useQuery();
+  const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [category, setCategory] = useState<string | undefined>();
+  const [page, setPage] = useState(0);
+
+  // Debounce
+  const [timer, setTimer] = useState<ReturnType<typeof setTimeout>>();
+  const handleSearch = (val: string) => {
+    setSearch(val);
+    if (timer) clearTimeout(timer);
+    setTimer(
+      setTimeout(() => {
+        setDebouncedSearch(val);
+        setPage(0);
+      }, 300),
+    );
+  };
+
+  const { data, isLoading } = trpc.medications.list.useQuery({
+    search: debouncedSearch || undefined,
+    category,
+    limit: PAGE_SIZE,
+    offset: page * PAGE_SIZE,
+  });
+
+  const { data: categories } = trpc.medications.categories.useQuery();
+
+  const totalPages = data ? Math.ceil(data.total / PAGE_SIZE) : 0;
 
   return (
     <div>
@@ -11,21 +52,132 @@ export default function Medications() {
         Medicamentos
       </h1>
 
+      {/* Barra de busca e filtros */}
+      <div className="flex flex-col sm:flex-row gap-3 mb-4">
+        <div className="relative flex-1">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+          <input
+            type="text"
+            placeholder="Buscar por nome, princípio ativo, fabricante ou EAN..."
+            value={search}
+            onChange={(e) => handleSearch(e.target.value)}
+            className="w-full pl-9 pr-3 py-2 rounded-md border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+          />
+          {search && (
+            <button
+              onClick={() => { setSearch(""); setDebouncedSearch(""); setPage(0); }}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+        <select
+          value={category ?? ""}
+          onChange={(e) => { setCategory(e.target.value || undefined); setPage(0); }}
+          className="px-3 py-2 rounded-md border bg-background text-sm min-w-[180px]"
+        >
+          <option value="">Todas as categorias</option>
+          {categories?.map((c: { category: string | null; total: number }) => (
+            <option key={c.category!} value={c.category!}>
+              {CATEGORY_LABELS[c.category!] ?? c.category} ({c.total})
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {/* Contagem */}
+      {data && (
+        <p className="text-sm text-muted-foreground mb-3">
+          {data.total.toLocaleString("pt-BR")} medicamentos
+          {debouncedSearch && ` para "${debouncedSearch}"`}
+          {category && ` em ${CATEGORY_LABELS[category] ?? category}`}
+        </p>
+      )}
+
+      {/* Tabela */}
       {isLoading ? (
-        <p className="text-muted-foreground">Carregando...</p>
+        <div className="bg-card border rounded-lg p-8 text-center text-muted-foreground">
+          Carregando...
+        </div>
       ) : data?.items.length === 0 ? (
         <div className="bg-card border rounded-lg p-8 text-center text-muted-foreground">
           <Pill className="h-12 w-12 mx-auto mb-4 opacity-30" />
-          <p className="text-lg mb-2">Nenhum medicamento cadastrado</p>
-          <p className="text-sm">
-            Importe a tabela CMED da ANVISA para popular o catálogo de medicamentos.
-          </p>
+          <p className="text-lg mb-2">Nenhum medicamento encontrado</p>
+          <p className="text-sm">Tente ajustar os filtros de busca.</p>
         </div>
       ) : (
-        <div className="bg-card border rounded-lg">
-          <p className="p-4 text-sm text-muted-foreground">
-            {data?.total ?? 0} medicamentos encontrados
-          </p>
+        <div className="bg-card border rounded-lg overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b bg-muted/50">
+                <th className="text-left p-3 font-medium">Nome</th>
+                <th className="text-left p-3 font-medium hidden md:table-cell">Princípio Ativo</th>
+                <th className="text-left p-3 font-medium hidden lg:table-cell">Fabricante</th>
+                <th className="text-left p-3 font-medium">Categoria</th>
+                <th className="text-right p-3 font-medium">PMC (R$)</th>
+                <th className="text-center p-3 font-medium w-10"></th>
+              </tr>
+            </thead>
+            <tbody>
+              {data?.items.map((med: any) => (
+                <tr key={med.id} className="border-b last:border-0 hover:bg-muted/30 transition-colors">
+                  <td className="p-3">
+                    <div className="font-medium">{med.name}</div>
+                    <div className="text-xs text-muted-foreground mt-0.5 hidden sm:block">
+                      {med.presentation}
+                    </div>
+                  </td>
+                  <td className="p-3 hidden md:table-cell text-muted-foreground">
+                    {med.activeIngredient}
+                  </td>
+                  <td className="p-3 hidden lg:table-cell text-muted-foreground">
+                    {med.manufacturer}
+                  </td>
+                  <td className="p-3">
+                    <span className="inline-block px-2 py-0.5 rounded-full text-xs bg-muted">
+                      {CATEGORY_LABELS[med.category ?? ""] ?? med.category ?? "—"}
+                    </span>
+                  </td>
+                  <td className="p-3 text-right font-mono">
+                    {med.cmedPmc
+                      ? Number(med.cmedPmc).toLocaleString("pt-BR", { minimumFractionDigits: 2 })
+                      : "—"}
+                  </td>
+                  <td className="p-3 text-center">
+                    {med.isControlled && (
+                      <span title="Controlado">
+                        <Shield className="h-4 w-4 text-destructive inline-block" />
+                      </span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* Paginação */}
+      {totalPages > 1 && (
+        <div className="flex items-center justify-between mt-4 text-sm">
+          <button
+            onClick={() => setPage((p) => Math.max(0, p - 1))}
+            disabled={page === 0}
+            className="flex items-center gap-1 px-3 py-1.5 rounded-md border disabled:opacity-30 hover:bg-muted transition-colors"
+          >
+            <ChevronLeft className="h-4 w-4" /> Anterior
+          </button>
+          <span className="text-muted-foreground">
+            Página {page + 1} de {totalPages.toLocaleString("pt-BR")}
+          </span>
+          <button
+            onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
+            disabled={page >= totalPages - 1}
+            className="flex items-center gap-1 px-3 py-1.5 rounded-md border disabled:opacity-30 hover:bg-muted transition-colors"
+          >
+            Próxima <ChevronRight className="h-4 w-4" />
+          </button>
         </div>
       )}
     </div>
