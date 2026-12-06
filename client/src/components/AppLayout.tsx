@@ -11,6 +11,7 @@ import {
   X,
   TrendingUp,
   Settings,
+  Shield,
 } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
@@ -23,6 +24,10 @@ const NAV_ITEMS = [
   { href: "/medications", label: "Medicamentos", icon: Pill },
   { href: "/alerts", label: "Alertas", icon: Bell },
   { href: "/settings", label: "Configurações", icon: Settings },
+];
+
+const ADMIN_ITEMS = [
+  { href: "/admin", label: "Admin", icon: Shield },
 ];
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
@@ -55,7 +60,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           </button>
         </div>
 
-        <nav className="p-4 space-y-1">
+        <nav className="p-4 space-y-1 overflow-y-auto">
           {NAV_ITEMS.map((item) => (
             <Link
               key={item.href}
@@ -72,6 +77,29 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
               {item.label}
             </Link>
           ))}
+          {user?.role === "admin" && (
+            <>
+              <div className="pt-2 pb-1 px-3">
+                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Admin</p>
+              </div>
+              {ADMIN_ITEMS.map((item) => (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={() => setMobileOpen(false)}
+                  className={cn(
+                    "flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors",
+                    location === item.href
+                      ? "bg-amber-500/10 text-amber-700 dark:text-amber-400"
+                      : "text-muted-foreground hover:bg-accent hover:text-foreground"
+                  )}
+                >
+                  <item.icon className="h-4 w-4" />
+                  {item.label}
+                </Link>
+              ))}
+            </>
+          )}
         </nav>
 
         <div className="absolute bottom-0 left-0 right-0 p-4 border-t">

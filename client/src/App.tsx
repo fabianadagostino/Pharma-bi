@@ -11,6 +11,7 @@ import Medications from "@/pages/Medications";
 import Alerts from "@/pages/Alerts";
 import Pricing from "@/pages/Pricing";
 import Settings from "@/pages/Settings";
+import Admin from "@/pages/Admin";
 import NotFound from "@/pages/NotFound";
 
 export default function App() {
@@ -30,6 +31,7 @@ export default function App() {
               <Route path="/alerts" component={Alerts} />
               <Route path="/precos" component={Pricing} />
               <Route path="/settings" component={Settings} />
+              <Route path="/admin" component={Admin} />
               <Route component={NotFound} />
             </Switch>
           </AppLayout>
