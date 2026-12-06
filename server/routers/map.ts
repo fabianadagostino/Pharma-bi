@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { eq, ilike, isNotNull, or, sql, sum, max, and } from "drizzle-orm";
 import { authenticatedProcedure, router } from "../_core/trpc";
-import { medications, municipalities, pharmacies, sngpcData } from "../../drizzle-pg/schema";
+import { chains, medications, municipalities, pharmacies, sngpcData } from "../../drizzle-pg/schema";
 import { getPgDb } from "../db-pg";
 import { medicationSearchWhere } from "../medicationSearch";
 import {
@@ -44,6 +44,8 @@ export type HeatPoint = {
   share?: number;
   /** Porte inferido da rede (raiz CNPJ). */
   tier?: "large" | "regional" | "independent";
+  /** Nome da rede (chains.name), apenas para tier large/regional. */
+  chainName?: string | null;
 };
 
 function primaryIngredientToken(activeIngredient: string): string {
@@ -70,6 +72,7 @@ function distributeByPharmacies(
     lat: number | null;
     lng: number | null;
     coordSuspect?: boolean;
+    chainName?: string | null;
   }>,
   mode: "neighborhood" | "pharmacy",
 ): { regions: HeatRegion[]; points: HeatPoint[]; estimated: boolean } {
@@ -114,6 +117,7 @@ function distributeByPharmacies(
         coordSuspect: p.coordSuspect,
         share: alloc?.share,
         tier: alloc?.tier,
+        chainName: p.chainName ?? null,
       });
 
       const nb = neighborhoodDisplayLabel(p.neighborhood);
@@ -294,9 +298,11 @@ export const mapRouter = router({
           lng: pharmacies.lng,
           munLat: municipalities.lat,
           munLng: municipalities.lng,
+          chainName: chains.name,
         })
         .from(pharmacies)
         .leftJoin(municipalities, eq(municipalities.ibgeCode, pharmacies.cityIbge))
+        .leftJoin(chains, eq(chains.id, pharmacies.chainId))
         .where(and(isNotNull(pharmacies.lat), isNotNull(pharmacies.lng)));
 
       const pharmRows = pharmRowsRaw.flatMap((row) => {
@@ -319,6 +325,7 @@ export const mapRouter = router({
           lat: norm.lat,
           lng: norm.lng,
           coordSuspect,
+          chainName: row.chainName ?? null,
         }];
       });
 

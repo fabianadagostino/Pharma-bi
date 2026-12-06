@@ -227,6 +227,7 @@ type HeatPayload = {
     coordSuspect?: boolean;
     share?: number;
     tier?: "large" | "regional" | "independent";
+    chainName?: string | null;
   }>;
   maxValue: number;
   estimated: boolean;
@@ -508,6 +509,7 @@ const ALL_OVERLAY_LAYERS = [
   "mun-heat", "mun-borders", "mun-labels",
   "heat-pharmacy-layer",
   "pharmacy-detail-heat", "pharmacy-detail-glow", "pharmacy-detail-dot", "pharmacy-detail-label",
+  "pharmacy-chain-badge",
 ];
 const ALL_OVERLAY_SOURCES = ["state-labels-src", "states", "municipios", "heat-points", "pharmacy-detail"];
 
@@ -710,6 +712,32 @@ function addAllOverlays(map: maplibregl.Map, stateGeo: any, munGeo: any, base: B
     },
   });
 
+  map.addLayer({
+    id: "pharmacy-chain-badge",
+    type: "symbol",
+    source: "pharmacy-detail",
+    minzoom: 11,
+    filter: ["!=", ["get", "chainAbbr"], ""],
+    layout: {
+      visibility: "none",
+      "text-field": ["get", "chainAbbr"],
+      "text-size": 9,
+      "text-font": ["Noto Sans Bold"],
+      "text-offset": [0, -2.0],
+      "text-anchor": "bottom",
+      "text-allow-overlap": true,
+      "text-ignore-placement": true,
+      "text-padding": 2,
+    },
+    paint: {
+      "text-color": "#ffffff",
+      "text-halo-color": "#1d4ed8",
+      "text-halo-width": 2,
+      "text-background-color": "#1d4ed8",
+      "text-background-opacity": 0.9,
+    } as any,
+  });
+
   ensureBorderLayersOnTop(map);
 }
 
@@ -906,7 +934,7 @@ function hidePharmacyDetail(map: maplibregl.Map) {
   pharmacyDetailCount = 0;
   pharmacyNationalScaleMax = 1;
   pharmacyColorBreaks = [1, 2, 3];
-  for (const id of ["pharmacy-detail-heat", "pharmacy-detail-glow", "pharmacy-detail-dot", "pharmacy-detail-label"]) {
+  for (const id of ["pharmacy-detail-heat", "pharmacy-detail-glow", "pharmacy-detail-dot", "pharmacy-detail-label", "pharmacy-chain-badge"]) {
     if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", "none");
   }
   if (map.getSource("pharmacy-detail")) {
@@ -947,6 +975,10 @@ function applyPharmacyDetail(
     .map((p) => {
       const sharePct = p.share != null ? Math.round(p.share * 1000) / 10 : null;
       const tierLabel = p.tier ? TIER_LABEL_PT[p.tier] : null;
+      const isChain = p.tier === "large" || p.tier === "regional";
+      const chainAbbr = isChain && p.chainName
+        ? p.chainName.split(/\s+/).map((w) => w[0]).join("").toUpperCase().slice(0, 4)
+        : "";
       return {
         type: "Feature" as const,
         properties: {
@@ -957,6 +989,8 @@ function applyPharmacyDetail(
           coordSuspect: p.coordSuspect ? 1 : 0,
           sharePct: sharePct ?? "",
           tierLabel: tierLabel ?? "",
+          chainName: (isChain && p.chainName) ? p.chainName : "",
+          chainAbbr,
         },
         geometry: {
           type: "Point" as const,
@@ -1007,6 +1041,9 @@ function updateHeatZoomVisibility(map: maplibregl.Map) {
   }
   if (map.getLayer("pharmacy-detail-label")) {
     map.setLayoutProperty("pharmacy-detail-label", "visibility", showLabels ? "visible" : "none");
+  }
+  if (map.getLayer("pharmacy-chain-badge")) {
+    map.setLayoutProperty("pharmacy-chain-badge", "visibility", showMarkers ? "visible" : "none");
   }
   if (map.getLayer("heat-pharmacy-layer")) {
     const showRegionHeat = pointHeatActive.region;
