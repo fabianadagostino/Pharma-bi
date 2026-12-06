@@ -149,4 +149,63 @@ export const dashboardRouter = router({
     `);
     return rows.rows as Array<{ state: string; current_units: number; prev_units: number | null; pct_change: number | null }>;
   }),
+
+  /**
+   * Top oportunidades competitivas: moléculas com alto volume SNGPC E alta dispersão de preço CMED.
+   */
+  topOpportunities: authenticatedProcedure.query(async () => {
+    const db = getPgDb();
+    const rows = await db.execute(sql`
+      WITH sngpc_vol AS (
+        SELECT "activeIngredient", SUM("totalUnits")::bigint AS total_units
+        FROM "sngpcData"
+        WHERE "yearMonth" = (SELECT MAX("yearMonth") FROM "sngpcData")
+        GROUP BY "activeIngredient"
+        HAVING SUM("totalUnits") > 500
+      ),
+      price_disp AS (
+        SELECT
+          "activeIngredient",
+          COUNT(DISTINCT manufacturer) AS manufacturer_count,
+          MIN("cmedPmc"::numeric) AS min_pmc,
+          MAX("cmedPmc"::numeric) AS max_pmc,
+          ROUND(((MAX("cmedPmc"::numeric) - MIN("cmedPmc"::numeric)) / NULLIF(MIN("cmedPmc"::numeric),0)) * 100, 1) AS dispersion_pct
+        FROM medications
+        WHERE "cmedPmc" IS NOT NULL AND "cmedPmc" > 0
+        GROUP BY "activeIngredient"
+        HAVING COUNT(DISTINCT manufacturer) >= 2 AND MIN("cmedPmc"::numeric) > 0
+      )
+      SELECT
+        s."activeIngredient",
+        s.total_units,
+        p.manufacturer_count,
+        p.min_pmc,
+        p.max_pmc,
+        p.dispersion_pct,
+        -- composite score: log(volume) * dispersion
+        ROUND(LN(s.total_units::numeric + 1) * p.dispersion_pct, 1) AS opportunity_score
+      FROM sngpc_vol s
+      JOIN price_disp p ON lower(p."activeIngredient") = lower(s."activeIngredient")
+      ORDER BY opportunity_score DESC
+      LIMIT 10
+    `);
+
+    return (rows.rows as Array<{
+      activeIngredient: string;
+      total_units: string;
+      manufacturer_count: number;
+      min_pmc: string;
+      max_pmc: string;
+      dispersion_pct: string;
+      opportunity_score: string;
+    }>).map((r) => ({
+      activeIngredient: r.activeIngredient,
+      totalUnits: Number(r.total_units),
+      manufacturerCount: Number(r.manufacturer_count),
+      minPmc: parseFloat(r.min_pmc),
+      maxPmc: parseFloat(r.max_pmc),
+      dispersionPct: parseFloat(r.dispersion_pct),
+      opportunityScore: parseFloat(r.opportunity_score),
+    }));
+  }),
 });

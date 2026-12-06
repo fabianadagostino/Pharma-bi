@@ -124,6 +124,7 @@ export default function Dashboard() {
   const { data: alertsSummary } = trpc.dashboard.alertsSummary.useQuery();
   const { data: topStates } = trpc.dashboard.topStates.useQuery();
   const { data: topMovers } = trpc.pricing.topMovers.useQuery({ limit: 10 });
+  const { data: topOpportunities } = trpc.dashboard.topOpportunities.useQuery();
 
   if (isLoading) {
     return (
@@ -463,6 +464,35 @@ export default function Dashboard() {
           )}
         </div>
       </div>
+
+      {/* Top oportunidades competitivas */}
+      {topOpportunities && topOpportunities.length > 0 && (
+        <div className="bg-card border rounded-lg p-5">
+          <h2 className="text-sm font-semibold mb-1 flex items-center gap-1.5">
+            <TrendingUp className="h-4 w-4 text-amber-500" />
+            Melhores oportunidades competitivas
+            <span className="text-xs font-normal text-muted-foreground ml-1">
+              alto volume SNGPC + alta dispersão de preço CMED
+            </span>
+          </h2>
+          <div className="mt-3 space-y-1">
+            {topOpportunities.map((r) => (
+              <div key={r.activeIngredient} className="flex items-center gap-2 text-xs py-0.5">
+                <span className="flex-1 truncate font-medium">{r.activeIngredient}</span>
+                <span className="tabular-nums text-amber-600 font-semibold">{r.dispersionPct.toFixed(0)}% disp.</span>
+                <span className="tabular-nums text-muted-foreground w-20 text-right">{r.totalUnits.toLocaleString("pt-BR")} un.</span>
+                <span className="text-muted-foreground">·</span>
+                <a
+                  href={`/precos?search=${encodeURIComponent(r.activeIngredient)}`}
+                  className="text-blue-600 hover:underline"
+                >
+                  Ver →
+                </a>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
