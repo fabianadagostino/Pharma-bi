@@ -9,6 +9,14 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "db:migrate:pg": "node scripts/db-migrate-pg.mjs",
+    "sync:cnes-pharmacies": "node scripts/sync-cnes-pharmacies.mjs",
+    "cron:sync-cnes-pharmacies": "bash scripts/cron/sync-cnes-pharmacies.sh",
+    "import:sngpc": "node scripts/import-sngpc-month.mjs",
+    "geo:fetch-municipios": "node scripts/fetch-br-municipios-geojson.mjs",
+    "backfill:mun-centroids": "node scripts/backfill-municipality-centroids.mjs",
+    "backfill:mun-population": "node scripts/backfill-municipality-population.mjs",
+    "backfill:pharmacy-coords": "node scripts/backfill-pharmacy-coords.mjs",
+    "backfill:pharmacy-chains": "node scripts/backfill-pharmacy-chains.mjs",
     "predeploy": "bash scripts/predeploy-check.sh"
   },
   "dependencies": {

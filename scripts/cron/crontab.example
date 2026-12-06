@@ -1,0 +1,6 @@
+# Pharma BI — sincronização CNES (farmácias)
+# Instalar: crontab scripts/cron/crontab.example
+# Ou acrescentar só a linha abaixo ao crontab atual: crontab -e
+#
+# Dia 5 de cada mês, 03:00 (horário do sistema). Ajuste se preferir.
+0 3 5 * * /home/fabianadagostino/projects/pharma-bi/scripts/cron/sync-cnes-pharmacies.sh

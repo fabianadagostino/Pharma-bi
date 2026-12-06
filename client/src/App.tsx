@@ -6,6 +6,7 @@ import Home from "@/pages/Home";
 import Login from "@/pages/Login";
 import Dashboard from "@/pages/Dashboard";
 import MapView from "@/pages/MapView";
+import RelativeMarket from "@/pages/RelativeMarket";
 import Medications from "@/pages/Medications";
 import Alerts from "@/pages/Alerts";
 import NotFound from "@/pages/NotFound";
@@ -22,6 +23,7 @@ export default function App() {
               <Route path="/" component={Home} />
               <Route path="/dashboard" component={Dashboard} />
               <Route path="/map" component={MapView} />
+              <Route path="/mercado-relativo" component={RelativeMarket} />
               <Route path="/medications" component={Medications} />
               <Route path="/alerts" component={Alerts} />
               <Route component={NotFound} />

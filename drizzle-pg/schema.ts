@@ -158,6 +158,7 @@ export const pharmacies = pgTable(
     name: text("name").notNull(),
     chainId: integer("chainId"),
     address: text("address"),
+    neighborhood: text("neighborhood"),
     cityIbge: text("cityIbge").notNull(),
     state: text("state").notNull(),
     lat: doublePrecision("lat"),

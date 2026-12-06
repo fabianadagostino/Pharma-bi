@@ -3,6 +3,7 @@ import { trpc } from "@/lib/trpc";
 import {
   LayoutDashboard,
   Map,
+  Scale,
   Pill,
   Bell,
   LogOut,
@@ -15,6 +16,7 @@ import { cn } from "@/lib/utils";
 const NAV_ITEMS = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/map", label: "Mapa", icon: Map },
+  { href: "/mercado-relativo", label: "Mercado relativo", icon: Scale },
   { href: "/medications", label: "Medicamentos", icon: Pill },
   { href: "/alerts", label: "Alertas", icon: Bell },
 ];
