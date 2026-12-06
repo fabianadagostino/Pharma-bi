@@ -1,5 +1,6 @@
 import { useState, useCallback } from "react";
-import { Search, Download, TrendingUp, TrendingDown, BarChart2, Package, Building2, X, PieChart as PieIcon } from "lucide-react";
+import { Link } from "wouter";
+import { Search, Download, TrendingUp, TrendingDown, BarChart2, Package, Building2, X, PieChart as PieIcon, Map } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell,
@@ -196,14 +197,23 @@ export default function Pricing() {
                     <DispersionBadge pct={pricing.summary.dispersionPct} />
                   )}
                 </div>
-                {pricing.summary?.sngpcUnits && (
-                  <div className="text-xs text-muted-foreground">
-                    Volume SNGPC: <span className="font-semibold text-foreground">{fmtK(pricing.summary.sngpcUnits)} un.</span>
-                    {pricing.summary.sngpcLatestMonth && (
-                      <span className="ml-1 opacity-60">({pricing.summary.sngpcLatestMonth.slice(0,4)}/{pricing.summary.sngpcLatestMonth.slice(4)})</span>
-                    )}
-                  </div>
-                )}
+                <div className="flex items-center gap-3 flex-wrap">
+                  {pricing.summary?.sngpcUnits && (
+                    <div className="text-xs text-muted-foreground">
+                      Volume SNGPC: <span className="font-semibold text-foreground">{fmtK(pricing.summary.sngpcUnits)} un.</span>
+                      {pricing.summary.sngpcLatestMonth && (
+                        <span className="ml-1 opacity-60">({pricing.summary.sngpcLatestMonth.slice(0,4)}/{pricing.summary.sngpcLatestMonth.slice(4)})</span>
+                      )}
+                    </div>
+                  )}
+                  <Link
+                    href={`/mercado-relativo?search=${encodeURIComponent(pricing.activeIngredient)}`}
+                    className="inline-flex items-center gap-1 text-xs text-green-600 hover:underline"
+                  >
+                    <Map className="h-3 w-3" />
+                    Ver no mapa
+                  </Link>
+                </div>
               </div>
               {pricing.summary && (
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
