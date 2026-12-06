@@ -46,7 +46,7 @@ export default function Medications() {
   const totalPages = data ? Math.ceil(data.total / PAGE_SIZE) : 0;
 
   return (
-    <div>
+    <div className="p-6">
       <h1 className="text-2xl font-bold mb-6 flex items-center gap-2">
         <Pill className="h-6 w-6" />
         Medicamentos

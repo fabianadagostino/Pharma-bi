@@ -88,7 +88,7 @@ export default function Dashboard() {
   }));
 
   return (
-    <div>
+    <div className="p-6">
       <h1 className="text-2xl font-bold mb-6 flex items-center gap-2">
         <LayoutDashboard className="h-6 w-6" />
         Dashboard

@@ -1,6 +1,8 @@
 import { z } from "zod";
-import { sql, eq, ilike, or, count } from "drizzle-orm";
+import { sql, eq, ilike, or, and, count } from "drizzle-orm";
 import { authenticatedProcedure, router } from "../_core/trpc";
+import { medications } from "../../drizzle-pg/schema";
+import { getPgDb } from "../db-pg";
 
 export const medicationsRouter = router({
   list: authenticatedProcedure
@@ -15,36 +17,22 @@ export const medicationsRouter = router({
       }).optional(),
     )
     .query(async ({ input: rawInput }) => {
-      const { getAppBundle } = await import("../appDb");
-      const { db, medications } = await getAppBundle();
+      const db = getPgDb();
       const input = rawInput ?? { limit: 50, offset: 0 };
 
-      const conditions: ReturnType<typeof eq>[] = [];
+      const term = input.search ? `%${input.search}%` : undefined;
 
-      if (input.search) {
-        const term = `%${input.search}%`;
-        conditions.push(
-          or(
-            ilike(medications.name, term),
-            ilike(medications.activeIngredient, term),
-            ilike(medications.manufacturer, term),
-            ilike(medications.ean, term),
-          )!
-        );
-      }
-      if (input.category) {
-        conditions.push(eq(medications.category, input.category));
-      }
-      if (input.manufacturer) {
-        conditions.push(ilike(medications.manufacturer, `%${input.manufacturer}%`));
-      }
-      if (input.isControlled !== undefined) {
-        conditions.push(eq(medications.isControlled, input.isControlled));
-      }
-
-      const where = conditions.length > 0
-        ? sql`${sql.join(conditions.map((c: ReturnType<typeof eq>) => sql`(${c})`), sql` AND `)}`
-        : undefined;
+      const where = and(
+        term ? or(
+          ilike(medications.name, term),
+          ilike(medications.activeIngredient, term),
+          ilike(medications.manufacturer, term),
+          ilike(medications.ean, term),
+        ) : undefined,
+        input.category ? eq(medications.category, input.category) : undefined,
+        input.manufacturer ? ilike(medications.manufacturer, `%${input.manufacturer}%`) : undefined,
+        input.isControlled !== undefined ? eq(medications.isControlled, input.isControlled) : undefined,
+      );
 
       const [items, [{ total }]] = await Promise.all([
         db
@@ -108,9 +96,7 @@ export const medicationsRouter = router({
       const { getAppBundle } = await import("../appDb");
       const { db, medications } = await getAppBundle();
       const input = rawInput ?? { limit: 20 };
-      const where = input.search
-        ? ilike(medications.manufacturer, `%${input.search}%`)
-        : undefined;
+      const where = input?.search ? ilike(medications.manufacturer, `%${input.search}%`) : undefined;
       const rows = await db
         .select({
           manufacturer: medications.manufacturer,
