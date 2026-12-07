@@ -11,6 +11,7 @@ import {
   Menu,
   X,
   TrendingUp,
+  Factory,
   Settings,
   Shield,
   Sun,
@@ -23,6 +24,7 @@ import { cn } from "@/lib/utils";
 const NAV_ITEMS = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/map", label: "Mapa", icon: Map },
+  { href: "/alta-demanda", label: "Alta demanda", icon: Factory },
   { href: "/mercado-relativo", label: "Mercado relativo", icon: Scale },
   { href: "/precos", label: "Preços CMED", icon: TrendingUp },
   { href: "/medications", label: "Medicamentos", icon: Pill },
@@ -62,7 +64,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       {/* Sidebar */}
       <aside
         className={cn(
-          "fixed inset-y-0 left-0 z-50 w-64 bg-card border-r transform transition-transform lg:relative lg:translate-x-0",
+          "fixed inset-y-0 left-0 z-50 w-52 bg-card border-r transform transition-transform lg:relative lg:translate-x-0",
           mobileOpen ? "translate-x-0" : "-translate-x-full"
         )}
       >

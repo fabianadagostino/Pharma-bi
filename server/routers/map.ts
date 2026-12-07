@@ -28,6 +28,10 @@ export type HeatRegion = {
   population: number | null;
   lat: number | null;
   lng: number | null;
+  /** Unidades no mês imediatamente anterior ao filtrado (null quando "todos os meses"). */
+  prevValue?: number | null;
+  /** Variação % vs mês anterior (null quando não há base de comparação). */
+  pctChange?: number | null;
 };
 
 export type HeatPoint = {
@@ -63,7 +67,7 @@ function primaryIngredientToken(activeIngredient: string): string {
   return normalized.split(/\s+/)[0] ?? normalized;
 }
 
-function distributeByPharmacies(
+export function distributeByPharmacies(
   cityTotals: Map<string, number>,
   pharmRows: Array<{
     id: number;
@@ -293,6 +297,51 @@ export const mapRouter = router({
 
       const cityTotals = new Map(cityRows.map((r) => [r.cityIbge, r.value ?? 0]));
 
+      // Variação MoM: se o usuário filtrou por um mês, calcula o mês anterior
+      // efetivamente presente no banco (não necessariamente o mês-1 do calendário,
+      // para evitar "variação nula" quando a importação pulou um mês).
+      let prevCityTotals = new Map<string, number>();
+      let prevStateTotals = new Map<string, number>();
+      let prevMonth: string | null = null;
+      if (input.yearMonth) {
+        const [prev] = await db
+          .select({ ym: max(sngpcData.yearMonth) })
+          .from(sngpcData)
+          .where(
+            and(
+              ilike(sngpcData.activeIngredient, ingredientPattern),
+              sql`${sngpcData.yearMonth} < ${input.yearMonth}`,
+            ),
+          );
+        prevMonth = (prev?.ym as string | null) ?? null;
+        if (prevMonth) {
+          const prevRows = await db
+            .select({
+              cityIbge: sngpcData.cityIbge,
+              state: sngpcData.state,
+              value: sql<number>`coalesce(sum(${sngpcData.totalUnits}), 0)::int`,
+            })
+            .from(sngpcData)
+            .where(
+              and(
+                ilike(sngpcData.activeIngredient, ingredientPattern),
+                eq(sngpcData.yearMonth, prevMonth),
+              ),
+            )
+            .groupBy(sngpcData.cityIbge, sngpcData.state);
+          for (const r of prevRows) {
+            prevCityTotals.set(r.cityIbge, r.value ?? 0);
+            prevStateTotals.set(r.state, (prevStateTotals.get(r.state) ?? 0) + (r.value ?? 0));
+          }
+        }
+      }
+
+      const pct = (cur: number, prev: number): number | null => {
+        if (!input.yearMonth || !prevMonth) return null;
+        if (prev === 0) return cur > 0 ? 100 : 0;
+        return ((cur - prev) / prev) * 100;
+      };
+
       const pharmRowsRaw = await db
         .select({
           id: pharmacies.id,
@@ -363,29 +412,39 @@ export const mapRouter = router({
           byState.set(c.state, cur);
         }
         layerState.push(
-          ...[...byState.entries()].map(([state, agg]) => ({
-            id: state,
-            label: state,
-            state,
-            value: agg.value,
-            population: null,
-            lat: agg.n ? agg.latSum / agg.n : null,
-            lng: agg.n ? agg.lngSum / agg.n : null,
-          })),
+          ...[...byState.entries()].map(([state, agg]) => {
+            const prevValue = input.yearMonth ? (prevStateTotals.get(state) ?? 0) : null;
+            return {
+              id: state,
+              label: state,
+              state,
+              value: agg.value,
+              population: null,
+              lat: agg.n ? agg.latSum / agg.n : null,
+              lng: agg.n ? agg.lngSum / agg.n : null,
+              prevValue,
+              pctChange: prevValue != null ? pct(agg.value, prevValue) : null,
+            };
+          }),
         );
       }
 
       layerCity.push(
-        ...cityRows.map((c) => ({
-          id: c.cityIbge,
-          label: c.name ?? c.cityIbge,
-          state: c.state,
-          cityIbge: c.cityIbge,
-          value: c.value ?? 0,
-          population: c.population ?? null,
-          lat: c.lat,
-          lng: c.lng,
-        })),
+        ...cityRows.map((c) => {
+          const prevValue = input.yearMonth ? (prevCityTotals.get(c.cityIbge) ?? 0) : null;
+          return {
+            id: c.cityIbge,
+            label: c.name ?? c.cityIbge,
+            state: c.state,
+            cityIbge: c.cityIbge,
+            value: c.value ?? 0,
+            population: c.population ?? null,
+            lat: c.lat,
+            lng: c.lng,
+            prevValue,
+            pctChange: prevValue != null ? pct(c.value ?? 0, prevValue) : null,
+          };
+        }),
       );
 
       if (want("pharmacy")) {
@@ -407,6 +466,7 @@ export const mapRouter = router({
         searchToken: token,
         granularities,
         latestMonth: meta.latestMonth,
+        prevMonth,
         totalUnits: Number(meta.totalUnits ?? 0),
         maxValue,
         layers: {

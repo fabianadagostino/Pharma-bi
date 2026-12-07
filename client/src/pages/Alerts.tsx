@@ -71,7 +71,7 @@ function AlertCard({
   const Icon = ALERT_TYPE_ICONS[type] ?? AlertTriangle;
   const p = item.payload ?? {};
 
-  const isStateLevelAlert = type === "competitor_gain" || type === "stockout_predicted";
+  const isStateLevelAlert = type === "competitor_gain";
 
   const cityLabel = isStateLevelAlert
     ? (p.state ? `Estado: ${p.state}` : null)
@@ -84,8 +84,8 @@ function AlertCard({
     ? `${ratio.toFixed(1)}× ${type === "demand_spike" ? "acima" : "abaixo"} da média`
     : type === "competitor_gain" && p.momPct != null
       ? `+${Number(p.momPct).toFixed(1)}% MoM em ${p.cityCount ?? "?"} cidades`
-      : type === "stockout_predicted" && p.supplyPct != null
-      ? `${Number(p.supplyPct).toFixed(0)}% do volume histórico — ${p.citiesAffected ?? "?"} cidades afetadas`
+      : type === "stockout_predicted" && p.cityPct != null && p.statePct != null
+      ? `cidade ${Number(p.cityPct) > 0 ? "+" : ""}${Number(p.cityPct).toFixed(0)}% vs estado ${Number(p.statePct) > 0 ? "+" : ""}${Number(p.statePct).toFixed(0)}% — possível falta no PDV`
       : null;
 
   return (
@@ -150,15 +150,35 @@ function AlertCard({
           {type === "competitor_gain" && p.cityCount != null && p.avgCities != null && (
             <p><span className="opacity-70">Cidades:</span> {Number(p.cityCount)} atual vs {Number(p.avgCities).toFixed(0)} média — concentração regional</p>
           )}
-          {/* stockout_predicted */}
-          {type === "stockout_predicted" && p.stateUnits != null && (
-            <p><span className="opacity-70">Volume atual:</span> {Number(p.stateUnits).toLocaleString("pt-BR")} un.</p>
-          )}
-          {type === "stockout_predicted" && p.avgUnits != null && (
-            <p><span className="opacity-70">Média histórica:</span> {Number(p.avgUnits).toLocaleString("pt-BR", { maximumFractionDigits: 0 })} un.</p>
-          )}
-          {type === "stockout_predicted" && p.citiesAffected != null && (
-            <p><span className="opacity-70">Cidades afetadas:</span> {Number(p.citiesAffected)}</p>
+          {/* stockout_predicted — proxy de ruptura no PDV */}
+          {type === "stockout_predicted" && (
+            <>
+              {p.curUnits != null && p.prevUnits != null && (
+                <p>
+                  <span className="opacity-70">Cidade (sell-out):</span>{" "}
+                  {Number(p.prevUnits).toLocaleString("pt-BR")} → {Number(p.curUnits).toLocaleString("pt-BR")} un.{" "}
+                  <span className="text-red-600 font-semibold">
+                    ({Number(p.cityPct) > 0 ? "+" : ""}{Number(p.cityPct).toFixed(1)}%)
+                  </span>
+                </p>
+              )}
+              {p.statePct != null && (
+                <p>
+                  <span className="opacity-70">Estado (demanda regional):</span>{" "}
+                  <span className={Number(p.statePct) >= 0 ? "text-green-600" : ""}>
+                    {Number(p.statePct) > 0 ? "+" : ""}{Number(p.statePct).toFixed(1)}%
+                  </span>{" "}
+                  — demanda{" "}
+                  {Number(p.statePct) >= 0 ? "estável/subindo" : "em queda moderada"}
+                </p>
+              )}
+              {p.prevYearMonth && p.yearMonth && (
+                <p className="opacity-70">Comparação: {formatYM(String(p.prevYearMonth))} → {formatYM(String(p.yearMonth))}</p>
+              )}
+              <p className="opacity-70 italic">
+                Proxy: queda local sem queda regional sugere falta de produto na gôndola, não queda de demanda. Confirme com farmácia ou sell-in.
+              </p>
+            </>
           )}
           {/* links cruzados */}
           {!!p.activeIngredient && !!p.cityIbge && (

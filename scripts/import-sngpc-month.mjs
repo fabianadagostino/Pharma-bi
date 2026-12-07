@@ -10,6 +10,9 @@ import "dotenv/config";
 import pg from "pg";
 import { parse } from "csv-parse";
 import { Readable, Transform } from "stream";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
 
 const yearMonth = process.argv[2];
 if (!yearMonth || !/^\d{6}$/.test(yearMonth)) {
@@ -21,6 +24,8 @@ const ingredientFilter = (() => {
   const i = process.argv.indexOf("--ingredient");
   return i >= 0 ? String(process.argv[i + 1] ?? "").toUpperCase() : null;
 })();
+
+const skipAlerts = process.argv.includes("--skip-alerts");
 
 const [year, month] = [yearMonth.slice(0, 4), yearMonth.slice(4, 6)];
 const url = `https://dados.anvisa.gov.br/dados/SNGPC/Industrializados/EDA_Industrializados_${year}${month}.csv`;
@@ -145,6 +150,37 @@ async function main() {
   );
   console.log(`Importado ${yearMonth}: ${entries.length} agregados municipais.`);
   await client.end();
+
+  // Encadeia geradores de alertas (spike/drop + ruptura provável).
+  // Pulamos quando o import foi filtrado (--ingredient) ou quando o usuário pediu --skip-alerts,
+  // porque alertas dependem de uma visão completa do mês para comparar com o histórico.
+  if (skipAlerts) {
+    console.log("--skip-alerts: pulando geração de alertas.");
+    return;
+  }
+  if (ingredientFilter) {
+    console.log(`Import parcial (ingrediente=${ingredientFilter}): pulando geração de alertas. Rode manualmente após import completo:`);
+    console.log("  node scripts/generate-alerts.mjs");
+    console.log("  node scripts/detect-stockouts.mjs");
+    return;
+  }
+
+  const scriptDir = path.dirname(fileURLToPath(import.meta.url));
+  const chain = [
+    { label: "Alertas de spike/drop", file: "generate-alerts.mjs" },
+    { label: "Ruptura provável (PDV)", file: "detect-stockouts.mjs" },
+  ];
+  for (const step of chain) {
+    console.log(`\n→ ${step.label} (${step.file})`);
+    const res = spawnSync(process.execPath, [path.join(scriptDir, step.file)], {
+      stdio: "inherit",
+      env: process.env,
+    });
+    if (res.status !== 0) {
+      console.error(`✗ ${step.file} falhou (exit ${res.status}). Import permaneceu salvo; rode o script manualmente para depurar.`);
+      // Não interrompemos a cadeia — o próximo pode ainda ter valor.
+    }
+  }
 }
 
 main().catch((err) => {

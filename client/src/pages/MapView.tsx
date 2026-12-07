@@ -31,10 +31,22 @@ const ZOOM_MUN_LABELS = 7;
 
 /** 4 faixas de 25% — menor vermelho, maior azul (estado, cidade, farmácia). */
 const HEAT_QUARTILE_LOW_TO_HIGH = [
-  "#dc2626",
-  "#facc15",
-  "#22c55e",
-  "#3b82f6",
+  "#3b82f6",  // baixa demanda — azul
+  "#facc15",  // média-baixa — amarelo
+  "#f97316",  // média-alta — laranja
+  "#dc2626",  // alta demanda — vermelho
+] as const;
+
+/**
+ * Versão "sombra" (centro escuro) da escala — cada cor com ~45% da luminosidade
+ * da versão viva acima. Usada como fill no corpo do estado; as cores vivas
+ * aparecem como halo nas bordas via line + blur.
+ */
+const HEAT_QUARTILE_DARK_LOW_TO_HIGH = [
+  "#1e3a8a",  // azul escuro
+  "#854d0e",  // amarelo escuro (âmbar queimado)
+  "#7c2d12",  // laranja escuro
+  "#7f1d1d",  // vermelho escuro (vinho)
 ] as const;
 
 /** Heatmap de Região: densidade visual nas 4 cores (manchas que se fundem). */
@@ -70,20 +82,28 @@ function buildHeatQuartileColorExpression(maxVal: number): maplibregl.Expression
 
 /** Cortes absolutos (ex.: quartis da distribuição das farmácias). */
 function buildHeatBreakColorExpression(breaks: [number, number, number]): maplibregl.ExpressionSpecification {
+  return buildHeatBreakColorExpressionWithPalette(breaks, HEAT_QUARTILE_LOW_TO_HIGH);
+}
+
+/** Variante escura — para fill "miolo escurecido" dos polígonos. */
+function buildHeatBreakDarkColorExpression(breaks: [number, number, number]): maplibregl.ExpressionSpecification {
+  return buildHeatBreakColorExpressionWithPalette(breaks, HEAT_QUARTILE_DARK_LOW_TO_HIGH);
+}
+
+function buildHeatBreakColorExpressionWithPalette(
+  breaks: [number, number, number],
+  palette: readonly [string, string, string, string],
+): maplibregl.ExpressionSpecification {
   const heat = ["to-number", ["get", "heat"]] as unknown[];
   const [b1, b2, b3] = breaks;
   return [
     "step",
     heat,
     "rgba(0,0,0,0)",
-    0.0001,
-    HEAT_QUARTILE_LOW_TO_HIGH[0],
-    b1,
-    HEAT_QUARTILE_LOW_TO_HIGH[1],
-    b2,
-    HEAT_QUARTILE_LOW_TO_HIGH[2],
-    b3,
-    HEAT_QUARTILE_LOW_TO_HIGH[3],
+    0.0001, palette[0],
+    b1, palette[1],
+    b2, palette[2],
+    b3, palette[3],
   ] as unknown as maplibregl.ExpressionSpecification;
 }
 
@@ -118,6 +138,11 @@ function buildHeatBreakOpacityExpression(breaks: [number, number, number]): mapl
 
 function buildHeatValueColorExpression(maxVal: number): maplibregl.ExpressionSpecification {
   return buildHeatQuartileColorExpression(maxVal);
+}
+
+function buildHeatValueDarkColorExpression(maxVal: number): maplibregl.ExpressionSpecification {
+  const max = Math.max(maxVal, 1);
+  return buildHeatBreakDarkColorExpression([max / 4, (2 * max) / 4, (3 * max) / 4]);
 }
 
 /** Quartis empíricos (~25% das lojas em cada cor). Evita tudo vermelho quando há outlier. */
@@ -156,9 +181,11 @@ function pharmacyScaleMax(payload: HeatPayload): number {
 function updatePharmacyDotColors(map: maplibregl.Map) {
   if (pharmacyDetailCount === 0 || !map.getLayer("pharmacy-detail-dot")) return;
   const colorExpr = buildHeatBreakColorExpression(pharmacyColorBreaks);
-  const opacityExpr = buildHeatBreakOpacityExpression(pharmacyColorBreaks);
   map.setPaintProperty("pharmacy-detail-dot", "circle-color", colorExpr);
-  map.setPaintProperty("pharmacy-detail-dot", "circle-opacity", opacityExpr);
+  // Bolinha 100% opaca: mesma cor do brilho, só se destaca sobre ele se for sólida.
+  map.setPaintProperty("pharmacy-detail-dot", "circle-opacity", [
+    "case", ["<=", ["to-number", ["get", "heat"]], 0], 0, 1,
+  ]);
   if (map.getLayer("pharmacy-detail-glow")) {
     map.setPaintProperty("pharmacy-detail-glow", "circle-color", colorExpr);
     map.setPaintProperty(
@@ -216,6 +243,8 @@ type HeatRegionItem = {
   population?: number | null;
   lat?: number | null;
   lng?: number | null;
+  prevValue?: number | null;
+  pctChange?: number | null;
 };
 
 type HeatPayload = {
@@ -488,6 +517,43 @@ function centroid(geometry: any): [number, number] {
   return [sx / pts.length, sy / pts.length];
 }
 
+/** Ajustes manuais onde a média dos vértices cai fora do "miolo" visual do estado. */
+const STATE_CENTER_OFFSET: Record<string, [number, number]> = {
+  PA: [0, -1.7], // litoral/ilhas da foz puxam o centro para o norte
+  PB: [0.6, 0],  // afasta de PE/RN, que ficam colados
+  RN: [0, 0.4],  // sobe para desgrudar da PB
+};
+
+/** Fator de raio da bolinha por estado (estados estreitos do NE se sobrepõem). */
+const STATE_BLOB_SCALE: Record<string, number> = { PE: 0.7, PB: 0.7, RN: 0.7 };
+
+function stateCenter(f: any): [number, number] {
+  const [lng, lat] = centroid(f.geometry);
+  const off = STATE_CENTER_OFFSET[String(f.properties?.sigla ?? "")];
+  return off ? [lng + off[0], lat + off[1]] : [lng, lat];
+}
+
+/** Área aproximada em graus² (shoelace com correção cos(lat)) — só para escalar bolinhas. */
+function areaDeg2(geometry: any): number {
+  const ringArea = (ring: number[][]) => {
+    let a = 0;
+    let latSum = 0;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      a += (ring[j]![0]! * ring[i]![1]!) - (ring[i]![0]! * ring[j]![1]!);
+      latSum += ring[i]![1]!;
+    }
+    const cosLat = Math.cos(((latSum / Math.max(ring.length, 1)) * Math.PI) / 180);
+    return Math.abs(a / 2) * cosLat;
+  };
+  try {
+    if (geometry?.type === "Polygon") return ringArea(geometry.coordinates[0]);
+    if (geometry?.type === "MultiPolygon") {
+      return geometry.coordinates.reduce((s: number, p: number[][][]) => s + ringArea(p[0]!), 0);
+    }
+  } catch { /* noop */ }
+  return 0;
+}
+
 function pointInRing(lng: number, lat: number, ring: number[][]): boolean {
   let inside = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
@@ -578,8 +644,13 @@ function ensureBorderLayersOnTop(map: maplibregl.Map) {
         : undefined;
   if (!before) return;
   try {
-    if (map.getLayer("state-borders")) map.moveLayer("state-borders", before);
+    // Cidades primeiro, estados por último: a divisa estadual fica por cima.
     if (map.getLayer("mun-borders")) map.moveLayer("mun-borders", before);
+    if (map.getLayer("state-borders")) map.moveLayer("state-borders", before);
+    // Bolinhas das cidades logo abaixo dos contornos, como as dos estados.
+    if (map.getLayer("mun-center-blob") && map.getLayer("mun-borders")) {
+      map.moveLayer("mun-center-blob", "mun-borders");
+    }
   } catch { /* noop */ }
 }
 
@@ -626,13 +697,13 @@ async function loadMunicipios(): Promise<any> {
 }
 
 const ALL_OVERLAY_LAYERS = [
-  "state-labels", "state-borders", "state-fill",
-  "mun-heat", "mun-borders", "mun-labels",
+  "state-labels", "state-center-heatmap", "state-borders", "state-fill",
+  "mun-heat", "mun-center-blob", "mun-borders", "mun-labels",
   "heat-pharmacy-layer",
   "pharmacy-detail-heat", "pharmacy-detail-glow", "pharmacy-detail-dot", "pharmacy-detail-label",
   "pharmacy-chain-badge",
 ];
-const ALL_OVERLAY_SOURCES = ["state-labels-src", "states", "municipios", "heat-points", "pharmacy-detail"];
+const ALL_OVERLAY_SOURCES = ["state-labels-src", "states", "municipios", "mun-centers-src", "heat-points", "pharmacy-detail"];
 
 function clearOverlays(map: maplibregl.Map) {
   for (const id of ALL_OVERLAY_LAYERS) {
@@ -656,7 +727,7 @@ async function addAllOverlays(map: maplibregl.Map, stateGeo: any, munGeo: any, b
       .map((f: any) => ({
         type: "Feature",
         properties: { sigla: f.properties?.sigla ?? "" },
-        geometry: { type: "Point", coordinates: centroid(f.geometry) },
+        geometry: { type: "Point", coordinates: stateCenter(f) },
       }));
     map.addSource("state-labels-src", {
       type: "geojson",
@@ -666,6 +737,10 @@ async function addAllOverlays(map: maplibregl.Map, stateGeo: any, munGeo: any, b
 
   if (munGeo?.features) {
     map.addSource("municipios", { type: "geojson", data: munGeo });
+    map.addSource("mun-centers-src", {
+      type: "geojson",
+      data: { type: "FeatureCollection", features: [] },
+    });
   }
 
   map.addSource("heat-points", {
@@ -750,7 +825,7 @@ async function addAllOverlays(map: maplibregl.Map, stateGeo: any, munGeo: any, b
     paint: {
       "circle-radius": ["interpolate", ["linear"], ["zoom"], 2, 1.5, 5, 2.5, 8, 4, 12, 7, 15, 10],
       "circle-color": buildHeatBreakColorExpression([1, 2, 3]),
-      "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 3, 0.4, 10, 1.5],
+      "circle-stroke-width": 0,
       "circle-stroke-color": "#ffffff",
       "circle-opacity": 0.92,
     },
@@ -761,7 +836,12 @@ async function addAllOverlays(map: maplibregl.Map, stateGeo: any, munGeo: any, b
       id: "state-borders",
       type: "line",
       source: "states",
-      paint: { "line-color": borderColor, "line-width": 1.8, "line-opacity": 0.95 },
+      // Engrossa com o zoom para continuar visível sobre as bordas dos municípios.
+      paint: {
+        "line-color": borderColor,
+        "line-width": ["interpolate", ["linear"], ["zoom"], 3, 0.9, 6, 1.6, 10, 2.4],
+        "line-opacity": 0.9,
+      },
     });
   }
 
@@ -777,9 +857,35 @@ async function addAllOverlays(map: maplibregl.Map, stateGeo: any, munGeo: any, b
         "line-opacity": ["interpolate", ["linear"], ["zoom"], 4.5, 0.55, 8, 0.85, 12, 1],
       },
     });
+    if (map.getLayer("state-borders")) map.moveLayer("state-borders");
   }
 
   if (stateGeo?.features) {
+    // Bolinha borrada no centro do estado: cor do quartil do próprio estado
+    // (não densidade), esmaecendo para fora — efeito "heatmap" sem misturar vizinhos.
+    map.addLayer({
+      id: "state-center-heatmap",
+      type: "circle",
+      source: "state-labels-src",
+      paint: {
+        // Raio ∝ √área do estado, escalando com o zoom como o próprio mapa
+        // (base 2): AM fica grande, DF/SE pequenos. Mínimo de 6px.
+        "circle-radius": [
+          "interpolate", ["exponential", 2], ["zoom"],
+          0, ["max", 3, ["*", 0.7, ["sqrt", ["to-number", ["get", "area"], 0]]]],
+          12, ["max", 7, ["*", 2870, ["sqrt", ["to-number", ["get", "area"], 0]]]],
+        ],
+        "circle-color": HEAT_QUARTILE_LOW_TO_HIGH[3],
+        // blur 0.7 = miolo de cor cheia, esmaecendo nos ~70% externos.
+        "circle-blur": 0.7,
+        "circle-stroke-width": 0,
+        "circle-opacity": [
+          "case",
+          ["<=", ["to-number", ["get", "heat"]], 0], 0,
+          1,
+        ],
+      },
+    });
     map.addLayer({
       id: "state-labels",
       type: "symbol",
@@ -790,6 +896,24 @@ async function addAllOverlays(map: maplibregl.Map, stateGeo: any, munGeo: any, b
   }
 
   if (munGeo?.features) {
+    // Mesmo visual das bolinhas dos estados: cor do quartil, raio ∝ √área.
+    map.addLayer({
+      id: "mun-center-blob",
+      type: "circle",
+      source: "mun-centers-src",
+      layout: { visibility: "none" },
+      paint: {
+        "circle-radius": [
+          "interpolate", ["exponential", 2], ["zoom"],
+          0, ["max", 2.5, ["*", 0.7, ["sqrt", ["to-number", ["get", "area"], 0]]]],
+          12, ["max", 6, ["*", 2870, ["sqrt", ["to-number", ["get", "area"], 0]]]],
+        ],
+        "circle-color": HEAT_QUARTILE_LOW_TO_HIGH[3],
+        "circle-blur": 0.7,
+        "circle-stroke-width": 0,
+        "circle-opacity": 1,
+      },
+    });
     map.addLayer({
       id: "mun-labels",
       type: "symbol",
@@ -876,7 +1000,7 @@ function syncStateLabelsPlain(map: maplibregl.Map, stateGeo: any) {
     .map((f: any) => ({
       type: "Feature" as const,
       properties: { sigla: f.properties?.sigla ?? "", heat: 0 },
-      geometry: { type: "Point" as const, coordinates: centroid(f.geometry) },
+      geometry: { type: "Point" as const, coordinates: stateCenter(f) },
     }));
   (map.getSource("state-labels-src") as maplibregl.GeoJSONSource).setData({
     type: "FeatureCollection",
@@ -907,9 +1031,11 @@ function syncStateLabelsWithHeat(
         properties: {
           sigla,
           heat,
+          // Raio ∝ √área, então o fator de raio entra ao quadrado.
+          area: areaDeg2(f.geometry) * (STATE_BLOB_SCALE[sigla] ?? 1) ** 2,
           label: heat > 0 ? `${sigla}\n${formatStateHeatLabel(heat, estimated, metric)}` : sigla,
         },
-        geometry: { type: "Point" as const, coordinates: centroid(f.geometry) },
+        geometry: { type: "Point" as const, coordinates: stateCenter(f) },
       };
     });
   (map.getSource("state-labels-src") as maplibregl.GeoJSONSource).setData({
@@ -973,12 +1099,32 @@ function applyMunicipalityHeat(
 
   if (!regions?.length) {
     map.setLayoutProperty("mun-heat", "visibility", "none");
+    if (map.getLayer("mun-center-blob")) map.setLayoutProperty("mun-center-blob", "visibility", "none");
     return;
   }
 
+  // Fill invisível (mantido para clique/hover); a cor vai na bolinha central.
   map.setLayoutProperty("mun-heat", "visibility", "visible");
-  map.setPaintProperty("mun-heat", "fill-color", buildHeatValueColorExpression(maxVal));
-  map.setPaintProperty("mun-heat", "fill-opacity", buildHeatQuartileOpacityExpression(maxVal));
+  map.setPaintProperty("mun-heat", "fill-opacity", 0);
+
+  if (map.getSource("mun-centers-src") && map.getLayer("mun-center-blob")) {
+    const centers = munGeo.features
+      .filter((f: any) => f?.geometry && (heatByIbge.get(String(f.properties?.cod ?? "")) ?? 0) > 0)
+      .map((f: any) => ({
+        type: "Feature" as const,
+        properties: {
+          heat: heatByIbge.get(String(f.properties?.cod ?? "")) ?? 0,
+          area: areaDeg2(f.geometry),
+        },
+        geometry: { type: "Point" as const, coordinates: centroid(f.geometry) },
+      }));
+    (map.getSource("mun-centers-src") as maplibregl.GeoJSONSource).setData({
+      type: "FeatureCollection",
+      features: centers,
+    });
+    map.setPaintProperty("mun-center-blob", "circle-color", buildHeatValueColorExpression(maxVal));
+    map.setLayoutProperty("mun-center-blob", "visibility", "visible");
+  }
 
   if (map.getLayer("mun-labels")) {
     map.setLayoutProperty("mun-labels", "visibility", "visible");
@@ -1035,9 +1181,17 @@ function applyStateHeat(
 
   map.setLayoutProperty("state-fill", "visibility", "visible");
   map.setPaintProperty("state-fill", "fill-color", buildHeatValueColorExpression(maxVal));
-  map.setPaintProperty("state-fill", "fill-opacity", buildHeatQuartileOpacityExpression(maxVal));
+  // Sem preenchimento: só as bolinhas. O fill fica invisível mas continua
+  // existindo para clique/hover no estado.
+  map.setPaintProperty("state-fill", "fill-opacity", 0);
+  if (map.getLayer("state-center-heatmap")) {
+    map.setPaintProperty("state-center-heatmap", "circle-color", buildHeatValueColorExpression(maxVal));
+  }
   try {
     if (map.getLayer("state-borders")) map.moveLayer("state-fill", "state-borders");
+    // Heatmap central e labels sempre no topo, acima do fill/borders.
+    if (map.getLayer("state-center-heatmap")) map.moveLayer("state-center-heatmap");
+    if (map.getLayer("state-labels")) map.moveLayer("state-labels");
   } catch { /* noop */ }
   syncStateLabelsWithHeat(map, stateGeo, regions ?? [], estimated, metric);
 }
@@ -1273,6 +1427,7 @@ function applyHeatVisualization(
     resetStateFill(map, stateGeo);
     restoreMunicipiosBase(map, munGeo);
     if (map.getLayer("mun-heat")) map.setLayoutProperty("mun-heat", "visibility", "none");
+    if (map.getLayer("mun-center-blob")) map.setLayoutProperty("mun-center-blob", "visibility", "none");
     hidePointHeat(map);
     hidePharmacyDetail(map);
     updateHeatZoomVisibility(map);
@@ -1316,6 +1471,7 @@ function applyHeatVisualization(
   } else {
     restoreMunicipiosBase(map, munGeo);
     if (map.getLayer("mun-heat")) map.setLayoutProperty("mun-heat", "visibility", "none");
+    if (map.getLayer("mun-center-blob")) map.setLayoutProperty("mun-center-blob", "visibility", "none");
   }
 
   if (showRegion) {
@@ -1372,9 +1528,11 @@ export default function MapView() {
   const [heatMetric, setHeatMetric] = useState<HeatMetric>("perThousand");
   const [medSuggestionsDismissed, setMedSuggestionsDismissed] = useState(false);
   const [mapZoom, setMapZoom] = useState(BRAZIL_DEFAULT_ZOOM);
-  const [viewportCity, setViewportCity] = useState<{ name: string; value: number; ibgeCode: string } | null>(null);
-  const [pinnedCity, setPinnedCity] = useState<{ name: string; value: number; ibgeCode: string } | null>(null);
+  const [viewportCity, setViewportCity] = useState<{ name: string; value: number; ibgeCode: string; prevValue?: number | null; pctChange?: number | null } | null>(null);
+  const [pinnedCity, setPinnedCity] = useState<{ name: string; value: number; ibgeCode: string; prevValue?: number | null; pctChange?: number | null } | null>(null);
   const [yearMonth, setYearMonth] = useState<string | undefined>(undefined);
+  const [mapMode, setMapMode] = useState<"medication" | "demand">("demand");
+  const [showCalcInfo, setShowCalcInfo] = useState(false);
 
   const citySummary = pinnedCity ?? viewportCity;
   const citySummaryPinned = pinnedCity != null;
@@ -1409,6 +1567,10 @@ export default function MapView() {
 
   const { data: availableMonths } = trpc.market.availableMonths.useQuery();
 
+  // Padrão: histórico acumulado (yearMonth = undefined) — soma todos os meses
+  // disponíveis, útil para dimensionar mercado histórico e cobertura.
+  // O usuário pode trocar para um mês específico para ver a foto do mês.
+
   const medSearchTrimmed = medSearch.trim();
   const { data: medSuggestions, isFetching: medSuggestionsLoading } = trpc.medications.list.useQuery(
     { search: medSearchTrimmed, limit: 30, offset: 0 },
@@ -1430,12 +1592,60 @@ export default function MapView() {
     return null;
   }, [selectedMedicationId, debouncedMedSearch, heatGranularities, yearMonth]);
 
+  // Mantém a query do medicamento ativa mesmo em modo "demand" — assim, ao voltar
+  // para "Por medicamento" o mapa reaparece instantaneamente a partir do cache,
+  // sem flicker nem fetch do zero.
   const { data: heatData, isLoading: heatLoading } = trpc.map.medicationHeatmap.useQuery(
     heatQueryInput!,
     { enabled: heatQueryInput != null },
   );
 
+  // Modo "demanda": filtro por princípio ativo via ILIKE contra activeIngredient.
+  // Prioridade do filtro, para funcionar em qualquer ordem de interação:
+  //   1. Se tem um medicamento SELECIONADO, usa o searchToken da resposta
+  //      do medicationHeatmap (ex.: "CLONAZEPAM" para RIVOTRIL). Isso resolve
+  //      quando o usuário já tinha algo selecionado antes de trocar para demanda.
+  //   2. Caso contrário, usa o texto digitado como está.
+  //   3. Vazio → sem filtro, agrega todos os princípios ativos.
+  const demandIngredient = useMemo(() => {
+    if (
+      selectedMedicationId != null
+      && heatData
+      && "searchToken" in heatData
+      && typeof heatData.searchToken === "string"
+      && heatData.searchToken.length >= 2
+    ) {
+      return heatData.searchToken;
+    }
+    const txt = (debouncedMedSearch ?? "").trim();
+    return txt.length >= 2 ? txt : undefined;
+  }, [selectedMedicationId, heatData, debouncedMedSearch]);
+
+  const demandIncludePharmacy = mapMode === "demand" && heatGranularities.includes("pharmacy");
+  const { data: demandData, isLoading: demandLoading } = trpc.market.demandByRegion.useQuery(
+    { activeIngredient: demandIngredient, includePharmacy: demandIncludePharmacy },
+    { enabled: mapMode === "demand" },
+  );
+
   const heatPayload = useMemo((): HeatPayload | null => {
+    if (mapMode === "demand") {
+      if (!demandData) return null;
+      const stateLayer = demandData.state ?? [];
+      const cityLayer = demandData.city ?? [];
+      const pharmacyLayer = demandData.pharmacy ?? [];
+      if (!stateLayer.length && !cityLayer.length && !pharmacyLayer.length) return null;
+      return {
+        granularities: heatGranularities,
+        layers: {
+          state: stateLayer,
+          city: cityLayer,
+          pharmacy: pharmacyLayer,
+        },
+        pharmacies: pharmacyLayer,
+        maxValue: demandData.maxValue ?? 0,
+        estimated: demandData.estimated ?? false,
+      };
+    }
     if (!heatData || !("layers" in heatData) || !heatData.layers) return null;
     const layers = heatData.layers;
     const hasData =
@@ -1455,7 +1665,7 @@ export default function MapView() {
       maxValue: heatData.maxValue ?? 0,
       estimated: Boolean(heatData.estimated),
     };
-  }, [heatData]);
+  }, [mapMode, heatData, demandData, heatGranularities]);
 
   const activeMedicationTitle = useMemo(() => {
     if (selectedMedicationLabel) return selectedMedicationLabel;
@@ -1503,6 +1713,8 @@ export default function MapView() {
       name: row?.label ?? fallbackName,
       value,
       ibgeCode: row?.id ?? cod,
+      prevValue: row?.prevValue ?? null,
+      pctChange: row?.pctChange ?? null,
     };
   }, []);
 
@@ -1806,7 +2018,7 @@ export default function MapView() {
                 setMedSuggestionsDismissed(true);
                 setDebouncedMedSearch(medSearch.trim());
               }}
-              placeholder="Buscar medicamento (ex.: sertralina)"
+              placeholder={mapMode === "demand" ? "Filtrar princípio ativo (ou deixe vazio p/ todos)" : "Buscar medicamento (ex.: sertralina)"}
               className="w-full pl-8 pr-8 py-1.5 text-sm rounded-md border bg-background focus:outline-none focus:ring-2 focus:ring-ring"
             />
             {(selectedMedicationId || medSearch) && (
@@ -1872,21 +2084,53 @@ export default function MapView() {
             <div
               className="flex items-center gap-0.5 p-0.5 rounded-md border bg-muted/40 shrink-0"
               role="group"
-              aria-label="Métrica do mapa"
+              aria-label="Modo do mapa"
             >
               <button
                 type="button"
-                aria-pressed={heatMetric === "absolute"}
-                title="Colorir por volume absoluto (unidades SNGPC)"
-                onClick={() => setHeatMetric("absolute")}
+                aria-pressed={mapMode === "demand"}
+                title="Mapa de alta demanda — todos os princípios ativos somados, colorido por score composto (volume + crescimento + penetração)"
+                onClick={() => setMapMode("demand")}
                 className={`px-2.5 py-1 text-xs rounded-md transition-colors ${
-                  heatMetric === "absolute"
+                  mapMode === "demand"
                     ? "bg-background shadow-sm font-medium text-foreground ring-1 ring-primary/40"
                     : "text-muted-foreground hover:text-foreground"
                 }`}
               >
-                Volume
+                Alta demanda
               </button>
+              <button
+                type="button"
+                aria-pressed={mapMode === "medication"}
+                title="Mapa de um medicamento específico — busque pelo nome ou princípio ativo"
+                onClick={() => setMapMode("medication")}
+                className={`px-2.5 py-1 text-xs rounded-md transition-colors ${
+                  mapMode === "medication"
+                    ? "bg-background shadow-sm font-medium text-foreground ring-1 ring-primary/40"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                Por medicamento
+              </button>
+            </div>
+            <button
+              type="button"
+              aria-pressed={showCalcInfo}
+              onClick={() => setShowCalcInfo(v => !v)}
+              title="Como os números deste mapa são calculados"
+              className={`inline-flex items-center justify-center w-7 h-7 rounded-md border transition-colors shrink-0 ${
+                showCalcInfo
+                  ? "bg-primary/10 border-primary/40 text-primary"
+                  : "bg-background hover:bg-muted text-muted-foreground"
+              }`}
+            >
+              <Info className="h-3.5 w-3.5" />
+            </button>
+            <div
+              className="flex items-center gap-0.5 p-0.5 rounded-md border bg-muted/40 shrink-0"
+              role="group"
+              aria-label="Métrica do mapa"
+            >
               <button
                 type="button"
                 aria-pressed={heatMetric === "perThousand"}
@@ -1899,6 +2143,19 @@ export default function MapView() {
                 }`}
               >
                 / mil hab.
+              </button>
+              <button
+                type="button"
+                aria-pressed={heatMetric === "absolute"}
+                title="Colorir por volume absoluto (unidades SNGPC)"
+                onClick={() => setHeatMetric("absolute")}
+                className={`px-2.5 py-1 text-xs rounded-md transition-colors ${
+                  heatMetric === "absolute"
+                    ? "bg-background shadow-sm font-medium text-foreground ring-1 ring-primary/40"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                Volume
               </button>
             </div>
             <div
@@ -1914,39 +2171,84 @@ export default function MapView() {
                     type="button"
                     aria-pressed={on}
                     title={
-                      on
-                        ? "Clique para desativar (precisa manter uma camada)"
-                        : "Exclusivo: ativa só esta camada"
+                      mapMode === "demand" && opt.id === "pharmacy"
+                          ? "Farmácia no modo Alta demanda: estimativa por rateio (porte da rede + densidade do bairro), mais grosseira que no modo por medicamento."
+                          : on
+                            ? "Clique para desativar (precisa manter uma camada)"
+                            : "Exclusivo: ativa só esta camada"
                     }
                     onClick={() => toggleHeatGranularity(opt.id)}
                     className={`px-2.5 py-1 text-xs rounded-md transition-colors ${
                       on
                         ? "bg-background shadow-sm font-medium text-foreground ring-1 ring-primary/40"
                         : "text-muted-foreground hover:text-foreground"
-                    }`}
+                    } disabled:opacity-40 disabled:cursor-not-allowed`}
                   >
                     {opt.label}
                   </button>
                 );
               })}
             </div>
-            {availableMonths && availableMonths.length > 1 && (
-              <select
-                value={yearMonth ?? ""}
-                onChange={(e) => setYearMonth(e.target.value || undefined)}
-                className="rounded-md border bg-background px-2 py-1 text-xs shrink-0"
-                title="Filtrar por mês"
-              >
-                <option value="">Todos os meses</option>
-                {[...availableMonths].reverse().map((ym) => {
-                  const ms = ["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
-                  const m = parseInt(ym.slice(4, 6), 10);
-                  const label = `${ms[m - 1] ?? ym.slice(4,6)}/${ym.slice(0, 4)}`;
-                  return <option key={ym} value={ym}>{label}</option>;
-                })}
-              </select>
+            {mapMode === "medication" && availableMonths && availableMonths.length > 1 && (() => {
+              const sorted = [...availableMonths].sort((a, b) => b.yearMonth.localeCompare(a.yearMonth));
+              const firstFullIdx = sorted.findIndex(x => !x.partial);
+              const selectedIsPartial = !!yearMonth && sorted.find(x => x.yearMonth === yearMonth)?.partial;
+              return (
+                <>
+                  <select
+                    value={yearMonth ?? ""}
+                    onChange={(e) => setYearMonth(e.target.value || undefined)}
+                    className="rounded-md border bg-background px-2 py-1 text-xs shrink-0"
+                    title="Período da venda exibido no mapa. SNGPC registra o que a farmácia vendeu ao paciente naquele mês — não é estoque, não é compra do distribuidor."
+                  >
+                    <option value="">Histórico acumulado (todos os meses)</option>
+                    {sorted.map((item, idx) => {
+                      const ms = ["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
+                      const m = parseInt(item.yearMonth.slice(4, 6), 10);
+                      const base = `${ms[m - 1] ?? item.yearMonth.slice(4,6)}/${item.yearMonth.slice(0, 4)}`;
+                      let label = base;
+                      if (item.partial) label = `${base} ⚠ parcial`;
+                      else if (idx === firstFullIdx) label = `${base} (mais recente)`;
+                      return <option key={item.yearMonth} value={item.yearMonth}>{label}</option>;
+                    })}
+                  </select>
+                  {selectedIsPartial && (
+                    <span
+                      className="text-[10px] font-medium text-amber-600 dark:text-amber-400 whitespace-nowrap shrink-0"
+                      title="Este mês ainda não foi importado por completo (a ANVISA publica em etapas). O mapa pode ficar quase vazio. Escolha outro mês ou 'Histórico acumulado' até o import ser refeito."
+                    >
+                      ⚠ mês incompleto
+                    </span>
+                  )}
+                </>
+              );
+            })()}
+            {mapMode === "demand" && (
+              <div className="flex items-center gap-2 shrink-0 pl-2.5 ml-0.5 border-l border-border">
+                {demandLoading ? (
+                  <span className="text-xs text-muted-foreground whitespace-nowrap">Carregando demanda…</span>
+                ) : demandData?.curMonth ? (
+                  <>
+                    <span className="text-xs font-semibold text-foreground whitespace-nowrap" title="Mês cheio mais recente usado como base; parciais são ignorados.">
+                      Base: {(() => {
+                        const ms = ["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
+                        const m = parseInt(demandData.curMonth.slice(4, 6), 10);
+                        return `${ms[m - 1] ?? demandData.curMonth.slice(4, 6)}/${demandData.curMonth.slice(0, 4)}`;
+                      })()}
+                    </span>
+                    {demandData.filterIgnored && (
+                      <span
+                        className="text-[10px] font-medium text-amber-600 dark:text-amber-400 whitespace-nowrap"
+                        title={`Nenhum princípio ativo casou com "${demandData.filterIgnored}". Mostrando demanda total (todos os produtos).`}
+                      >
+                        ⚠ filtro "{demandData.filterIgnored}" sem dados
+                      </span>
+                    )}
+                  </>
+                ) : null}
+              </div>
             )}
-            {(activeMedicationTitle || (heatLoading && heatQueryInput != null)) && (
+            {mapMode === "medication" && (activeMedicationTitle || (heatLoading && heatQueryInput != null)) && (
               <div
                 className="flex max-w-[min(14rem,28vw)] items-center shrink-0 pl-2.5 ml-0.5 border-l border-border"
                 title={activeMedicationTitle ?? undefined}
@@ -2054,6 +2356,135 @@ export default function MapView() {
         </div>
       </div>
 
+      {showCalcInfo && (
+        <div className="absolute top-16 right-4 z-20 w-[22rem] max-w-[calc(100vw-2rem)] max-h-[calc(100vh-5rem)] overflow-y-auto rounded-md border bg-white dark:bg-card shadow-lg">
+          <div className="flex items-center justify-between gap-2 px-3 py-2 border-b sticky top-0 bg-white dark:bg-card">
+            <h3 className="text-sm font-semibold flex items-center gap-1.5">
+              <Info className="h-4 w-4 text-primary" />
+              Como o mapa é calculado
+            </h3>
+            <button
+              type="button"
+              onClick={() => setShowCalcInfo(false)}
+              className="text-muted-foreground hover:text-foreground"
+              aria-label="Fechar"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="p-3 text-xs leading-relaxed text-foreground space-y-3">
+            <div>
+              <p className="font-semibold mb-1">📊 De onde vêm os números</p>
+              <p className="text-muted-foreground">
+                Dos dados públicos da <strong>ANVISA</strong>, que registram tudo
+                que as farmácias venderam no balcão (apenas remédios controlados
+                e antibióticos). O número no mapa é <strong>quanto de remédio
+                foi vendido ao paciente</strong>.
+              </p>
+              <p className="text-muted-foreground mt-1 italic">
+                Não é estoque na prateleira. Não é compra da farmácia junto ao
+                distribuidor. É o que saiu para o cliente final.
+              </p>
+            </div>
+
+            <div>
+              <p className="font-semibold mb-1">📅 De qual mês</p>
+              <p className="text-muted-foreground">
+                O mapa usa o <strong>último mês completo disponível</strong>
+                {demandData?.curMonth ? (() => {
+                  const ms = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
+                  const m = parseInt(demandData.curMonth.slice(4, 6), 10);
+                  return <> (hoje: <strong>{ms[m - 1]} de {demandData.curMonth.slice(0, 4)}</strong>)</>;
+                })() : null}.
+                Se a ANVISA ainda não publicou o mês inteiro, aquele mês é
+                ignorado.
+              </p>
+            </div>
+
+            {mapMode === "demand" ? (
+              <>
+                <div>
+                  <p className="font-semibold mb-1">🗺️ O que o mapa mostra</p>
+                  <ul className="text-muted-foreground space-y-1.5 pl-4 list-disc">
+                    <li>
+                      <strong>Estado:</strong> cor = quanto vendeu no estado inteiro naquele mês.
+                    </li>
+                    <li>
+                      <strong>Cidade:</strong> cor = quanto vendeu na cidade.
+                    </li>
+                    <li>
+                      <strong>Farmácia:</strong> como a ANVISA não divulga loja por loja,
+                      a gente <em>distribui</em> o total da cidade entre as farmácias com base no
+                      tamanho da rede (grandes recebem mais). É uma <strong>estimativa</strong>,
+                      útil pra visão geral, não pra decisão de loja específica.
+                    </li>
+                  </ul>
+                </div>
+
+                <div>
+                  <p className="font-semibold mb-1">🎨 Por que as cores mudam</p>
+                  <p className="text-muted-foreground mb-1">Dois jeitos de olhar:</p>
+                  <ul className="text-muted-foreground space-y-1.5 pl-4 list-disc">
+                    <li>
+                      <strong>Volume:</strong> cor por número bruto de caixas vendidas.
+                      SP geralmente fica <span className="text-red-600 font-medium">vermelho</span> (vende mais).
+                    </li>
+                    <li>
+                      <strong>Por mil habitantes:</strong> ajusta pelo tamanho da população. Estados pequenos com
+                      alto consumo aparecem em <span className="text-red-600 font-medium">vermelho</span> — útil pra
+                      achar <em>onde o produto vende mais em relação ao mercado local</em>.
+                    </li>
+                  </ul>
+                  <p className="text-[11px] text-muted-foreground mt-1.5">
+                    <strong>Escala:</strong>
+                    <span className="inline-block w-2 h-2 rounded-full align-middle ml-1 mr-0.5" style={{ backgroundColor: HEAT_QUARTILE_LOW_TO_HIGH[0] }}/> azul (baixa) →
+                    <span className="inline-block w-2 h-2 rounded-full align-middle ml-1 mr-0.5" style={{ backgroundColor: HEAT_QUARTILE_LOW_TO_HIGH[1] }}/> amarelo →
+                    <span className="inline-block w-2 h-2 rounded-full align-middle ml-1 mr-0.5" style={{ backgroundColor: HEAT_QUARTILE_LOW_TO_HIGH[2] }}/> laranja →
+                    <span className="inline-block w-2 h-2 rounded-full align-middle ml-1 mr-0.5" style={{ backgroundColor: HEAT_QUARTILE_LOW_TO_HIGH[3] }}/> vermelho (alta).
+                  </p>
+                </div>
+              </>
+            ) : (
+              <div>
+                <p className="font-semibold mb-1">🗺️ O que o mapa mostra</p>
+                <p className="text-muted-foreground">
+                  Quanto do <strong>remédio que você buscou</strong> foi vendido em
+                  cada estado, cidade ou farmácia. A busca procura pelo
+                  <strong> princípio ativo</strong> (ex.: você escolhe "Rivotril" e o
+                  sistema busca por "Clonazepam" na base).
+                </p>
+                <p className="text-muted-foreground mt-1">
+                  Se escolher "Histórico acumulado" soma todos os meses. Se escolher um mês específico, mostra só aquele mês.
+                </p>
+              </div>
+            )}
+
+            <div>
+              <p className="font-semibold mb-1">📈 Setinha vermelha/verde ("↑ 15% vs mês anterior")</p>
+              <p className="text-muted-foreground">
+                Só aparece quando você olha <strong>um mês específico</strong>.
+                Compara com o mês de antes para mostrar se a venda subiu ou caiu.
+                Verde = crescendo, vermelho = caindo.
+              </p>
+            </div>
+
+            <div>
+              <p className="font-semibold mb-1">⚠️ Para a indústria decidir</p>
+              <p className="text-muted-foreground">
+                Esse número mostra <strong>demanda real</strong> (o que o paciente
+                comprou) — bom indicador de onde produzir e enviar mais. Mas:
+              </p>
+              <ul className="text-muted-foreground space-y-1 pl-4 list-disc mt-1">
+                <li>Cobre só controlados e antibióticos (não remédios sem receita).</li>
+                <li>Camada farmácia é estimativa, não vale pra decisão sobre uma loja específica.</li>
+                <li>Pra ver <em>ranking de prioridade de produção</em> por produto × região, com
+                  quantidade sugerida, use a página <strong>Alta demanda</strong> no menu lateral.</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      )}
+
       {(citySummary || heatPayload) && (
         <div className="absolute bottom-4 left-4 z-10 flex flex-col gap-2 max-w-[14rem]">
           {citySummary && heatPayload && (
@@ -2079,6 +2510,24 @@ export default function MapView() {
                   ? `${formatRatePerThousand(citySummary.value)} un. / mil hab.`
                   : formatHeatUnits(citySummary.value, false)}
               </p>
+              <p className="text-[10px] text-muted-foreground leading-tight mt-0.5" title="SNGPC/ANVISA: registra a saída da farmácia para o paciente (sell-out). Não é estoque nem compras do distribuidor.">
+                unidades <strong>vendidas</strong> {yearMonth ? "no mês" : "no histórico"} · sell-out, não estoque
+              </p>
+              {citySummary.pctChange != null && (
+                <p
+                  className={`text-[11px] font-semibold tabular-nums mt-0.5 ${
+                    citySummary.pctChange > 2
+                      ? "text-green-600"
+                      : citySummary.pctChange < -2
+                      ? "text-red-600"
+                      : "text-muted-foreground"
+                  }`}
+                  title={citySummary.prevValue != null ? `Mês anterior: ${citySummary.prevValue.toLocaleString("pt-BR")} un.` : undefined}
+                >
+                  {citySummary.pctChange > 0 ? "▲" : citySummary.pctChange < 0 ? "▼" : "▬"}{" "}
+                  {Math.abs(citySummary.pctChange).toFixed(1)}% vs mês anterior
+                </p>
+              )}
               {selectedMedicationId != null && citySummary.ibgeCode && (
                 <Link
                   href={`/mercado-relativo?medicationId=${selectedMedicationId}&cityIbge=${citySummary.ibgeCode}`}
@@ -2095,47 +2544,80 @@ export default function MapView() {
           role="img"
           aria-label="Legenda: vermelho menor, azul maior; quatro faixas de vinte e cinco por cento"
         >
-          <p className="text-xs font-medium text-foreground mb-1.5">
-            {heatMetric === "perThousand" ? "Taxa (un. / mil hab.)" : "Volume movimentado"}
+          <p className="text-xs font-medium text-foreground mb-1">
+            {mapMode === "demand"
+              ? (heatMetric === "perThousand" ? "Demanda total (un. / mil hab.)" : "Demanda total (unidades)")
+              : (heatMetric === "perThousand" ? "Taxa (un. / mil hab.)" : "Volume vendido")}
           </p>
-          <p className="text-[10px] text-muted-foreground mb-1.5">
-            {pharmacyLegendBreaks
-              ? "4 cores · ~25% das lojas em cada faixa (quartis)"
-              : "4 cores · cada 25% do máximo da camada"}
-          </p>
-          <div
-            className="h-3 w-full rounded-sm border border-black/10 overflow-hidden"
-            style={{ background: HEAT_LEGEND_GRADIENT }}
-            role="presentation"
-          />
-          <div className="mt-1 grid grid-cols-4 text-[9px] text-center leading-tight gap-0.5">
-            <span className="text-red-600 dark:text-red-400 font-medium">Verm.</span>
-            <span className="text-yellow-600 dark:text-yellow-400 font-medium">Amar.</span>
-            <span className="text-green-600 dark:text-green-400 font-medium">Verde</span>
-            <span className="text-blue-600 dark:text-blue-400 font-medium">Azul</span>
-          </div>
-          <div className="mt-0.5 flex items-center justify-between gap-1 text-[10px] text-muted-foreground">
-            <span className="font-medium shrink-0">Menor</span>
-            <span className="font-medium text-center truncate" aria-hidden>
-              ← quantidade →
-            </span>
-            <span className="font-medium shrink-0">Maior</span>
-          </div>
-          <div className="mt-0.5 flex justify-between text-[10px] tabular-nums text-muted-foreground">
-            {pharmacyLegendBreaks ? (
+          <p className="text-[10px] text-muted-foreground mb-1 leading-snug">
+            {mapMode === "demand" ? (
               <>
-                <span>0 un.</span>
-                <span>pico {legendScaleMax.toLocaleString("pt-BR")} un.</span>
-              </>
-            ) : heatMetric === "perThousand" ? (
-              <>
-                <span>0</span>
-                <span>{formatRatePerThousand(legendScaleMax)} / mil</span>
+                <strong>Alta demanda:</strong> sell-out SNGPC do mês cheio mais recente,{" "}
+                {demandIngredient
+                  ? <>filtrado por <em>{demandIngredient}</em></>
+                  : <>somado de <strong>todos os princípios ativos</strong></>}.
+                Digite no campo de busca para filtrar por princípio ativo.
               </>
             ) : (
               <>
-                <span>0 un.</span>
-                <span>{legendScaleMax.toLocaleString("pt-BR")} un.</span>
+                <strong>Sell-out SNGPC:</strong> unidades que saíram da farmácia para o paciente
+                {yearMonth ? " no mês escolhido" : " em todo o histórico"}.
+                Não é estoque nem compra do distribuidor.
+              </>
+            )}
+          </p>
+          <p className="text-[10px] text-muted-foreground mb-2">
+            {pharmacyLegendBreaks
+              ? "Lojas divididas em 4 faixas (~25% cada)"
+              : "Faixas de 25% do máximo da camada"}
+          </p>
+          <ul className="space-y-1" role="list">
+            <li className="flex items-center gap-2 text-[11px]">
+              <span
+                className="w-3 h-3 rounded-full border border-black/10 shrink-0"
+                style={{ backgroundColor: HEAT_QUARTILE_LOW_TO_HIGH[3] }}
+              />
+              <span className="font-medium text-foreground">Alta demanda</span>
+              <span className="text-muted-foreground text-[10px]">(top 25%)</span>
+            </li>
+            <li className="flex items-center gap-2 text-[11px]">
+              <span
+                className="w-3 h-3 rounded-full border border-black/10 shrink-0"
+                style={{ backgroundColor: HEAT_QUARTILE_LOW_TO_HIGH[2] }}
+              />
+              <span className="font-medium text-foreground">Média-alta</span>
+            </li>
+            <li className="flex items-center gap-2 text-[11px]">
+              <span
+                className="w-3 h-3 rounded-full border border-black/10 shrink-0"
+                style={{ backgroundColor: HEAT_QUARTILE_LOW_TO_HIGH[1] }}
+              />
+              <span className="font-medium text-foreground">Média-baixa</span>
+            </li>
+            <li className="flex items-center gap-2 text-[11px]">
+              <span
+                className="w-3 h-3 rounded-full border border-black/10 shrink-0"
+                style={{ backgroundColor: HEAT_QUARTILE_LOW_TO_HIGH[0] }}
+              />
+              <span className="font-medium text-foreground">Baixa demanda</span>
+              <span className="text-muted-foreground text-[10px]">(bottom 25%)</span>
+            </li>
+          </ul>
+          <div className="mt-2 pt-2 border-t flex justify-between text-[10px] tabular-nums text-muted-foreground">
+            {pharmacyLegendBreaks ? (
+              <>
+                <span>Menor: 0 un.</span>
+                <span>Maior: {legendScaleMax.toLocaleString("pt-BR")} un.</span>
+              </>
+            ) : heatMetric === "perThousand" ? (
+              <>
+                <span>Menor: 0</span>
+                <span>Maior: {formatRatePerThousand(legendScaleMax)} / mil</span>
+              </>
+            ) : (
+              <>
+                <span>Menor: 0 un.</span>
+                <span>Maior: {legendScaleMax.toLocaleString("pt-BR")} un.</span>
               </>
             )}
           </div>

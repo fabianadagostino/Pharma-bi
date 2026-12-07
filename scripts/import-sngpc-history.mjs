@@ -10,6 +10,9 @@ import "dotenv/config";
 import pg from "pg";
 import { parse } from "csv-parse";
 import { Readable, Transform } from "stream";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
 
 const args = process.argv.slice(2);
 const force = args.includes("--force");
@@ -163,6 +166,26 @@ async function main() {
 
   console.log(`\nConcluído: ${ok} importados, ${skipped} pulados, ${failed} indisponíveis.`);
   await client.end();
+
+  // Só gera alertas uma vez no final (não a cada mês importado).
+  if (ok === 0 || args.includes("--skip-alerts")) {
+    if (args.includes("--skip-alerts")) console.log("--skip-alerts: pulando geração de alertas.");
+    return;
+  }
+  const scriptDir = path.dirname(fileURLToPath(import.meta.url));
+  for (const step of [
+    { label: "Alertas de spike/drop", file: "generate-alerts.mjs" },
+    { label: "Ruptura provável (PDV)", file: "detect-stockouts.mjs" },
+  ]) {
+    console.log(`\n→ ${step.label} (${step.file})`);
+    const res = spawnSync(process.execPath, [path.join(scriptDir, step.file)], {
+      stdio: "inherit",
+      env: process.env,
+    });
+    if (res.status !== 0) {
+      console.error(`✗ ${step.file} falhou (exit ${res.status}). Rode manualmente para depurar.`);
+    }
+  }
 }
 
 main().catch(e => { console.error(e); process.exit(1); });
