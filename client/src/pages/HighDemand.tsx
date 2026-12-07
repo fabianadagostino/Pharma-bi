@@ -54,7 +54,7 @@ export default function HighDemand() {
       i.state,
       i.curUnits,
       i.prevUnits,
-      i.momPct,
+      i.momPct ?? "",
       i.avg3m,
       i.ratePerThousand ?? "",
       i.population ?? "",
@@ -97,7 +97,8 @@ export default function HighDemand() {
           <p>
             <strong>O que você está vendo:</strong> ranking de pares{" "}
             <em>princípio ativo × {granularity === "state" ? "estado" : "município"}</em> pelo
-            <strong> sell-out SNGPC</strong> (unidades vendidas pelas farmácias ao paciente).
+            <strong> Venda (sell-out SNGPC)</strong> (unidades vendidas pelas farmácias ao paciente).
+            Valores impossíveis na fonte (erros de digitação da ANVISA) são substituídos pela mediana dos outros meses.
             Não é estoque nem compras do distribuidor.
           </p>
           <p className="mt-1">
@@ -186,7 +187,7 @@ export default function HighDemand() {
                 <th className="px-3 py-2 text-left">#</th>
                 <th className="px-3 py-2 text-left">Princípio ativo</th>
                 <th className="px-3 py-2 text-left">{granularity === "state" ? "UF" : "Município / UF"}</th>
-                <th className="px-3 py-2 text-right">Mês atual</th>
+                <th className="px-3 py-2 text-right">{data?.found ? fmtYM(data.curMonth) : "Mês atual"}</th>
                 <th className="px-3 py-2 text-right">MoM</th>
                 <th className="px-3 py-2 text-right">Média 3M</th>
                 <th className="px-3 py-2 text-right">/ mil hab</th>
@@ -216,6 +217,14 @@ export default function HighDemand() {
                   </td>
                   <td className="px-3 py-1.5 text-right tabular-nums">{fmtNum(r.curUnits)}</td>
                   <td className="px-3 py-1.5 text-right tabular-nums">
+                    {r.momPct == null ? (
+                      <span
+                        className="text-muted-foreground"
+                        title={`Mês anterior com só ${fmtNum(r.prevUnits)} un.: variação % não é confiável`}
+                      >
+                        novo
+                      </span>
+                    ) : (
                     <span className={
                       r.momPct > 5 ? "text-green-600 font-medium" :
                       r.momPct < -5 ? "text-red-600 font-medium" :
@@ -226,6 +235,7 @@ export default function HighDemand() {
                        <Minus className="inline h-3 w-3 mr-0.5" />}
                       {r.momPct > 0 ? "+" : ""}{r.momPct.toFixed(1)}%
                     </span>
+                    )}
                   </td>
                   <td className="px-3 py-1.5 text-right tabular-nums text-muted-foreground">{fmtNum(r.avg3m)}</td>
                   <td className="px-3 py-1.5 text-right tabular-nums text-muted-foreground">

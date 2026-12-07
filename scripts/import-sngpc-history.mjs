@@ -167,6 +167,18 @@ async function main() {
   console.log(`\nConcluído: ${ok} importados, ${skipped} pulados, ${failed} indisponíveis.`);
   await client.end();
 
+  if (ok > 0) {
+    // Corrige valores impossíveis (erros de digitação na fonte) antes de qualquer alerta.
+    {
+      const dir = path.dirname(fileURLToPath(import.meta.url));
+      const res = spawnSync(process.execPath, [path.join(dir, "clean-sngpc-outliers.mjs")], {
+        stdio: "inherit",
+        env: process.env,
+      });
+      if (res.status !== 0) console.error("✗ clean-sngpc-outliers.mjs falhou; rode manualmente.");
+    }
+  }
+
   // Só gera alertas uma vez no final (não a cada mês importado).
   if (ok === 0 || args.includes("--skip-alerts")) {
     if (args.includes("--skip-alerts")) console.log("--skip-alerts: pulando geração de alertas.");

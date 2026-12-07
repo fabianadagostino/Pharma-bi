@@ -151,6 +151,16 @@ async function main() {
   console.log(`Importado ${yearMonth}: ${entries.length} agregados municipais.`);
   await client.end();
 
+  // Corrige valores impossíveis (erros de digitação na fonte) antes de qualquer alerta.
+  {
+    const dir = path.dirname(fileURLToPath(import.meta.url));
+    const res = spawnSync(process.execPath, [path.join(dir, "clean-sngpc-outliers.mjs")], {
+      stdio: "inherit",
+      env: process.env,
+    });
+    if (res.status !== 0) console.error("✗ clean-sngpc-outliers.mjs falhou; rode manualmente.");
+  }
+
   // Encadeia geradores de alertas (spike/drop + ruptura provável).
   // Pulamos quando o import foi filtrado (--ingredient) ou quando o usuário pediu --skip-alerts,
   // porque alertas dependem de uma visão completa do mês para comparar com o histórico.

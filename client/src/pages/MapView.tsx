@@ -2511,7 +2511,7 @@ export default function MapView() {
                   : formatHeatUnits(citySummary.value, false)}
               </p>
               <p className="text-[10px] text-muted-foreground leading-tight mt-0.5" title="SNGPC/ANVISA: registra a saída da farmácia para o paciente (sell-out). Não é estoque nem compras do distribuidor.">
-                unidades <strong>vendidas</strong> {yearMonth ? "no mês" : "no histórico"} · sell-out, não estoque
+                unidades <strong>vendidas</strong> {yearMonth ? "no mês" : "no histórico"} · venda, não estoque
               </p>
               {citySummary.pctChange != null && (
                 <p
@@ -2552,24 +2552,24 @@ export default function MapView() {
           <p className="text-[10px] text-muted-foreground mb-1 leading-snug">
             {mapMode === "demand" ? (
               <>
-                <strong>Alta demanda:</strong> sell-out SNGPC do mês cheio mais recente,{" "}
+                <strong>Alta demanda:</strong> Venda (sell-out SNGPC) do último mês completo,{" "}
                 {demandIngredient
-                  ? <>filtrado por <em>{demandIngredient}</em></>
-                  : <>somado de <strong>todos os princípios ativos</strong></>}.
-                Digite no campo de busca para filtrar por princípio ativo.
+                  ? <>só de <em>{demandIngredient}</em></>
+                  : <>somando <strong>todos os princípios ativos</strong></>}.
+                Use a busca para ver um princípio ativo.
               </>
             ) : (
               <>
-                <strong>Sell-out SNGPC:</strong> unidades que saíram da farmácia para o paciente
+                <strong>Venda (sell-out SNGPC):</strong> unidades vendidas ao paciente
                 {yearMonth ? " no mês escolhido" : " em todo o histórico"}.
-                Não é estoque nem compra do distribuidor.
+                Não é estoque.
               </>
             )}
           </p>
           <p className="text-[10px] text-muted-foreground mb-2">
             {pharmacyLegendBreaks
-              ? "Lojas divididas em 4 faixas (~25% cada)"
-              : "Faixas de 25% do máximo da camada"}
+              ? "4 cores, cada uma com ~1/4 das lojas"
+              : "4 cores, de 0 até o maior valor"}
           </p>
           <ul className="space-y-1" role="list">
             <li className="flex items-center gap-2 text-[11px]">
@@ -2628,18 +2628,18 @@ export default function MapView() {
           )}
           {heatMetric === "perThousand" && !pharmacyLegendBreaks && (
             <p className="text-[10px] text-muted-foreground mt-1 leading-snug">
-              Escala aplica-se a estado e cidade. Farmácias permanecem em volume estimado.
+              "Por mil hab." vale para estado e cidade. Farmácias seguem em volume estimado.
             </p>
           )}
           {heatGranularities.includes("region") && (
             <p className="text-[10px] text-muted-foreground mt-1.5 leading-snug border-t pt-1">
-              Região: heatmap que funde municípios (densidade visual nas 4 cores).
+              Região: mancha de calor que junta municípios vizinhos.
             </p>
           )}
           {heatGranularities.includes("pharmacy") && (
             <p className="text-[10px] text-muted-foreground mt-1.5 leading-snug border-t pt-1">
-              Farmácias: estimativa ponderada (porte da rede + densidade do bairro), não sell-out.
-              Cores por quartil entre lojas.
+              Farmácias: a venda da cidade dividida entre as lojas por estimativa (tamanho da rede + bairro).
+              Não temos a venda de cada loja.
             </p>
           )}
         </div>

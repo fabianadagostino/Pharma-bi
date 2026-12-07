@@ -19,6 +19,9 @@ import {
   resolvePeerReferenceRate,
 } from "../../shared/marketMetrics";
 
+/** Mês anterior abaixo disso não gera MoM confiável (ex.: 3 → 900 un. = +30.000%). */
+const MIN_MOM_BASE = 100;
+
 function primaryIngredientToken(activeIngredient: string): string {
   const normalized = activeIngredient
     .normalize("NFD")
@@ -804,12 +807,12 @@ export const marketRouter = router({
 
       // 5. Computar métricas por linha.
       const enriched = rows.map(r => {
-        const momPct =
-          r.prev_units > 0
+        // Base pequena (< MIN_MOM_BASE un. no mês anterior) gera % sem sentido (+30.000%):
+        // momPct fica null ("novo") e não entra no componente de crescimento do score.
+        const momPct: number | null =
+          r.prev_units >= MIN_MOM_BASE
             ? ((r.cur_units - r.prev_units) / r.prev_units) * 100
-            : r.cur_units > 0
-              ? 100
-              : 0;
+            : null;
         const avg3m = r.months_present > 0 ? r.sum3m / r.months_present : r.cur_units;
         const pop =
           input.granularity === "city"
@@ -825,7 +828,7 @@ export const marketRouter = router({
         // Projeção para o próximo mês: baseline = média 3M, ajusta pelo sinal recente.
         // Se MoM está positivo e consistente, usa o valor atual; se caindo, usa a média.
         // Teto em 1.5× cur para evitar extrapolação agressiva.
-        const trendFactor = Math.max(0.6, Math.min(1.5, 1 + momPct / 200));
+        const trendFactor = Math.max(0.6, Math.min(1.5, 1 + (momPct ?? 0) / 200));
         const projected = Math.max(avg3m, r.cur_units * trendFactor);
 
         return {
@@ -837,7 +840,7 @@ export const marketRouter = router({
           curUnits: r.cur_units,
           prevUnits: r.prev_units,
           avg3m: Math.round(avg3m),
-          momPct: Number(momPct.toFixed(1)),
+          momPct: momPct != null ? Number(momPct.toFixed(1)) : null,
           population: pop,
           ratePerThousand: ratePerThousandVal != null ? Number(ratePerThousandVal.toFixed(2)) : null,
           projectedNextMonth: Math.round(projected),
@@ -852,14 +855,14 @@ export const marketRouter = router({
         return s[Math.max(0, Math.floor(s.length * 0.95) - 1)] || 1;
       };
       const volP95 = p95(enriched.map(r => r.curUnits));
-      const growthVals = enriched.map(r => Math.max(0, r.momPct)); // crescimento conta, queda não
+      const growthVals = enriched.map(r => Math.max(0, r.momPct ?? 0)); // crescimento conta, queda não
       const growthP95 = p95(growthVals.length ? growthVals : [1]);
       const rateVals = enriched.map(r => r.ratePerThousand ?? 0);
       const rateP95 = p95(rateVals);
 
       for (const r of enriched) {
         const vNorm = Math.min(1, r.curUnits / (volP95 || 1));
-        const gNorm = Math.min(1, Math.max(0, r.momPct) / (growthP95 || 1));
+        const gNorm = Math.min(1, Math.max(0, r.momPct ?? 0) / (growthP95 || 1));
         const pNorm = Math.min(1, (r.ratePerThousand ?? 0) / (rateP95 || 1));
         r.score = Math.round((0.5 * vNorm + 0.3 * gNorm + 0.2 * pNorm) * 100);
       }
