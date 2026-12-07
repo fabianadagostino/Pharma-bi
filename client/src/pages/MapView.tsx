@@ -252,82 +252,104 @@ const TIER_LABEL_PT: Record<"large" | "regional" | "independent", string> = {
 /** IDs de redes que têm logo baixada em /chain-logos/{id}.png */
 const CHAIN_LOGO_IDS = new Set([1, 2, 3, 4, 17, 33, 40, 41, 44, 55, 62, 152, 386, 555, 606, 1519, 2608, 3101]);
 
-/**
- * Desenha balão branco (pin) com a logo dentro.
- * Retorna HTMLCanvasElement (evita getImageData que pode lançar SecurityError).
- */
-function drawBalloonIcon(logoSrc: HTMLImageElement | ImageBitmap): HTMLCanvasElement {
-  const scale = 2;
-  const W = 60 * scale;         // 120px físicos → 60 lógicos @2x
-  const circleD = 52 * scale;   // diâmetro do círculo
-  const tailH = 14 * scale;     // altura da ponta
-  const H = circleD + tailH;
-  const r = circleD / 2;
-  const cx = W / 2;
-  const cy = r;
+/** Dimensões do balão (escala @2x). */
+const BALLOON_SCALE = 2;
+const BALLOON_W = 60 * BALLOON_SCALE;
+const BALLOON_CIRCLE_D = 52 * BALLOON_SCALE;
+const BALLOON_TAIL_H = 14 * BALLOON_SCALE;
+const BALLOON_H = BALLOON_CIRCLE_D + BALLOON_TAIL_H;
+const BALLOON_R = BALLOON_CIRCLE_D / 2;
+const BALLOON_CX = BALLOON_W / 2;
+const BALLOON_CY = BALLOON_R;
 
-  const canvas = document.createElement("canvas");
-  canvas.width = W;
-  canvas.height = H;
-  const ctx = canvas.getContext("2d")!;
-
-  // Sombra
+/** Desenha a forma do balão (círculo branco + ponta) em um ctx. */
+function drawBalloonShape(ctx: CanvasRenderingContext2D) {
+  const { BALLOON_R: r, BALLOON_CX: cx, BALLOON_CY: cy, BALLOON_H: H, BALLOON_SCALE: s } = {
+    BALLOON_R, BALLOON_CX, BALLOON_CY, BALLOON_H, BALLOON_SCALE,
+  };
   ctx.shadowColor = "rgba(0,0,0,0.3)";
-  ctx.shadowBlur = 5 * scale;
-  ctx.shadowOffsetY = 2 * scale;
-
-  // Círculo branco
+  ctx.shadowBlur = 5 * s;
+  ctx.shadowOffsetY = 2 * s;
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
   ctx.fillStyle = "#ffffff";
   ctx.fill();
-
-  // Ponta triangular (sem sombra)
   ctx.shadowColor = "transparent";
   ctx.beginPath();
-  ctx.moveTo(cx - 8 * scale, cy + r * 0.7);
-  ctx.lineTo(cx, H - 2 * scale);
-  ctx.lineTo(cx + 8 * scale, cy + r * 0.7);
+  ctx.moveTo(cx - 8 * s, cy + r * 0.7);
+  ctx.lineTo(cx, H - 2 * s);
+  ctx.lineTo(cx + 8 * s, cy + r * 0.7);
   ctx.closePath();
   ctx.fillStyle = "#ffffff";
   ctx.fill();
-
-  // Borda do círculo
   ctx.strokeStyle = "rgba(0,0,0,0.15)";
-  ctx.lineWidth = 2 * scale;
+  ctx.lineWidth = 2 * s;
   ctx.beginPath();
   ctx.arc(cx, cy, r - 1, 0, Math.PI * 2);
   ctx.stroke();
+}
 
-  // Logo clipada dentro do círculo
-  const pad = 7 * scale;
+/** Balão com logo (favicon PNG da rede). */
+function drawLogoBalloon(logoSrc: HTMLImageElement | ImageBitmap): HTMLCanvasElement {
+  const canvas = document.createElement("canvas");
+  canvas.width = BALLOON_W;
+  canvas.height = BALLOON_H;
+  const ctx = canvas.getContext("2d")!;
+  drawBalloonShape(ctx);
+  const pad = 7 * BALLOON_SCALE;
   ctx.save();
   ctx.beginPath();
-  ctx.arc(cx, cy, r - 2, 0, Math.PI * 2);
+  ctx.arc(BALLOON_CX, BALLOON_CY, BALLOON_R - 2, 0, Math.PI * 2);
   ctx.clip();
-  ctx.drawImage(logoSrc, cx - r + pad, cy - r + pad, (r - pad) * 2, (r - pad) * 2);
+  ctx.drawImage(
+    logoSrc,
+    BALLOON_CX - BALLOON_R + pad,
+    BALLOON_CY - BALLOON_R + pad,
+    (BALLOON_R - pad) * 2,
+    (BALLOON_R - pad) * 2,
+  );
   ctx.restore();
-
   return canvas;
 }
 
-const _chainLogoLoading = new Set<number>();
+/** Círculo azul com sigla (redes sem logo PNG). */
+function drawTextBalloon(abbr: string): HTMLCanvasElement {
+  const size = 64;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d")!;
+  // Círculo azul com borda branca
+  ctx.beginPath();
+  ctx.arc(size / 2, size / 2, size / 2 - 2, 0, Math.PI * 2);
+  ctx.fillStyle = "#1d4ed8";
+  ctx.fill();
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  // Texto branco
+  const fontSize = abbr.length > 2 ? 20 : 26;
+  ctx.fillStyle = "#ffffff";
+  ctx.font = `bold ${fontSize}px Arial, sans-serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(abbr.slice(0, 3), size / 2, size / 2);
+  return canvas;
+}
 
 async function loadChainLogos(map: maplibregl.Map): Promise<void> {
   const promises = [...CHAIN_LOGO_IDS].map(async (id) => {
     const key = `chain-logo-${id}`;
-    if (map.hasImage(key) || _chainLogoLoading.has(id)) return;
-    _chainLogoLoading.add(id);
     try {
       const { data } = await map.loadImage(`/chain-logos/${id}.png`);
-      if (!map.hasImage(key)) {
-        const balloonCanvas = drawBalloonIcon(data as HTMLImageElement | ImageBitmap);
-        map.addImage(key, balloonCanvas as any, { pixelRatio: 2 });
+      try { map.removeImage(key); } catch { /* slot não existia */ }
+      try {
+        map.addImage(key, data as any, { pixelRatio: 2 });
+      } catch (e) {
+        console.warn(`[chain-logo] addImage falhou id=${id}:`, e);
       }
     } catch (e) {
-      console.warn(`[chain-logo] falha id=${id}:`, e);
-    } finally {
-      _chainLogoLoading.delete(id);
+      console.warn(`[chain-logo] loadImage falhou id=${id}:`, e);
     }
   });
   await Promise.all(promises);
@@ -818,27 +840,25 @@ async function addAllOverlays(map: maplibregl.Map, stateGeo: any, munGeo: any, b
     type: "symbol",
     source: "pharmacy-detail",
     minzoom: 9,
-    filter: ["any", ["has", "chainLogoId"], ["!=", ["get", "chainAbbr"], ""]],
+    filter: ["has", "chainLogoId"],
     layout: {
       visibility: "none",
-      "icon-image": ["case", ["has", "chainLogoId"], ["concat", "chain-logo-", ["get", "chainLogoId"]], ""],
-      "icon-size": 1.0,
+      "icon-image": ["get", "chainLogoId"],
+      "icon-size": [
+        "interpolate",
+        ["linear"],
+        ["zoom"],
+        9, 0.45,
+        12, 0.75,
+        15, 1.1,
+        18, 1.4,
+      ],
       "icon-anchor": "bottom",
+      "icon-offset": [0, -14],
       "icon-allow-overlap": true,
       "icon-ignore-placement": true,
-      "text-field": ["case", ["has", "chainLogoId"], "", ["get", "chainAbbr"]],
-      "text-size": 10,
-      "text-font": ["Noto Sans Bold"],
-      "text-offset": [0, -2.4],
-      "text-anchor": "bottom",
-      "text-allow-overlap": true,
-      "text-ignore-placement": true,
     },
-    paint: {
-      "text-color": "#1d4ed8",
-      "text-halo-color": "#ffffff",
-      "text-halo-width": 3,
-    },
+    paint: {},
   });
 
   ensureBorderLayersOnTop(map);
@@ -1079,11 +1099,8 @@ function applyPharmacyDetail(
       const sharePct = p.share != null ? Math.round(p.share * 1000) / 10 : null;
       const tierLabel = p.tier ? TIER_LABEL_PT[p.tier] : null;
       // chainTier vem da tabela chains (autoridade); tier é calculado por CNPJ
-      const isChain = (p.chainTier ?? p.tier) === "large" || (p.chainTier ?? p.tier) === "regional";
+      const isChain = (p.chainTier ?? p.tier) === "large";
       const hasLogo = isChain && p.chainId != null && CHAIN_LOGO_IDS.has(p.chainId);
-      const chainAbbr = isChain && !hasLogo && p.chainName
-        ? p.chainName.split(/\s+/).map((w) => w[0]).join("").toUpperCase().slice(0, 4)
-        : "";
       const props: Record<string, unknown> = {
         heat: p.value,
         name: p.label,
@@ -1093,9 +1110,13 @@ function applyPharmacyDetail(
         sharePct: sharePct ?? "",
         tierLabel: tierLabel ?? "",
         chainName: (isChain && p.chainName) ? p.chainName : "",
-        chainAbbr,
       };
-      if (hasLogo) props.chainLogoId = String(p.chainId);
+      if (hasLogo) {
+        props.chainLogoId = `chain-logo-${p.chainId}`;
+      } else if (isChain && p.chainName) {
+        const abbr = p.chainName.split(/\s+/).map((w) => w[0]).join("").toUpperCase().slice(0, 3);
+        props.chainLogoId = `chain-abbr-${abbr}`;
+      }
       return {
         type: "Feature" as const,
         properties: props,
@@ -1553,6 +1574,38 @@ export default function MapView() {
       maxZoom: MAP_MAX_ZOOM,
       /** Amplo o bastante para permitir zoom 1; maxBounds apertado bloqueava scroll abaixo de ~4 */
       maxBounds: [[-130, -58], [-12, 28]],
+    });
+
+    const _handling = new Set<string>();
+    map.on("styleimagemissing", (e: { id: string }) => {
+      const id = e.id;
+      if (_handling.has(id)) return;
+      _handling.add(id);
+      if (id.startsWith("chain-logo-")) {
+        const chainId = parseInt(id.replace("chain-logo-", ""), 10);
+        if (!isNaN(chainId)) {
+          map.loadImage(`/chain-logos/${chainId}.png`)
+            .then(({ data }) => {
+              try { map.removeImage(id); } catch { /* ok */ }
+              try { map.addImage(id, data as any, { pixelRatio: 2 }); map.triggerRepaint(); } catch (err) {
+                console.warn(`[image] addImage falhou id="${id}"`, err);
+              }
+            })
+            .catch((err) => console.warn(`[image] loadImage falhou id="${id}"`, err))
+            .finally(() => _handling.delete(id));
+        } else {
+          _handling.delete(id);
+        }
+      } else if (id.startsWith("chain-abbr-")) {
+        const abbr = id.replace("chain-abbr-", "");
+        try { map.removeImage(id); } catch { /* ok */ }
+        try { map.addImage(id, drawTextBalloon(abbr) as any, { pixelRatio: BALLOON_SCALE }); map.triggerRepaint(); } catch (err) {
+          console.warn(`[image] addImage falhou id="${id}"`, err);
+        }
+        _handling.delete(id);
+      } else {
+        _handling.delete(id);
+      }
     });
 
     map.on("load", async () => {
