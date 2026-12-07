@@ -2,6 +2,19 @@ import type { Request, Response } from "express";
 import type { User } from "../../drizzle-pg/schema";
 import { passwordVersion } from "./password";
 
+/**
+ * Contas que veem o onboarding em toda visita (ex.: para demonstração/testes).
+ * ALWAYS_SHOW_ONBOARDING_EMAILS=a@x.com,b@y.com
+ */
+function alwaysShowsOnboarding(email: string | null | undefined): boolean {
+  if (!email) return false;
+  const list = (process.env.ALWAYS_SHOW_ONBOARDING_EMAILS ?? "")
+    .split(",")
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+  return list.includes(email.toLowerCase());
+}
+
 export function formatAuthUser(user: User) {
   return {
     id: user.id,
@@ -14,7 +27,7 @@ export function formatAuthUser(user: User) {
     planSource: user.planSource ?? null,
     emailVerified: user.emailVerifiedAt != null,
     emailOptOut: user.emailOptOut ?? false,
-    onboardingCompleted: user.onboardingCompletedAt != null,
+    onboardingCompleted: user.onboardingCompletedAt != null && !alwaysShowsOnboarding(user.email),
   };
 }
 

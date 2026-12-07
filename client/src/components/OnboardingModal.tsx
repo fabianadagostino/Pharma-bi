@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useLocation } from "wouter";
 import {
   LayoutDashboard, Map, TrendingUp, Bell, ArrowRight,
-  ArrowLeft, X, Pill, CheckCircle2, BarChart3, Zap,
+  ArrowLeft, X, Pill, CheckCircle2, BarChart3, Zap, Factory, Scale,
 } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { cn } from "@/lib/utils";
@@ -13,44 +13,62 @@ const STEPS = [
     color: "text-primary",
     bg: "bg-primary/10",
     title: "Bem-vindo ao Pharma BI AI",
-    subtitle: "Inteligência de mercado farmacêutico para o Brasil",
-    body: "Agregamos dados públicos do SNGPC (ANVISA), tabela CMED e IBGE para entregar inteligência acionável sobre demanda, preços e oportunidades competitivas para a indústria farmacêutica.",
+    subtitle: "Onde e quanto cada medicamento vende no Brasil",
+    body: "Usamos dados públicos: a venda das farmácias ao paciente (SNGPC/ANVISA), a tabela de preços (CMED) e a população (IBGE). A venda do SNGPC cobre controlados e antibióticos e chega por cidade e mês. Não temos estoque nem venda por loja.",
     cta: null,
   },
   {
     icon: LayoutDashboard,
     color: "text-blue-600",
     bg: "bg-blue-50 dark:bg-blue-950/30",
-    title: "Dashboard de inteligência",
-    subtitle: "Visão executiva em tempo real",
-    body: "Acompanhe KPIs consolidados: cobertura SNGPC por município, tendências mensais de demanda, top movers (maiores altas e quedas MoM) e oportunidades competitivas ranqueadas por score.",
+    title: "Dashboard",
+    subtitle: "O resumo do mercado em uma tela",
+    body: "Veja a venda total mês a mês, quais princípios ativos mais subiram e mais caíram em relação ao mês anterior e quantos alertas estão abertos.",
     cta: { label: "Ver Dashboard", href: "/dashboard" },
   },
   {
     icon: Map,
     color: "text-emerald-600",
     bg: "bg-emerald-50 dark:bg-emerald-950/30",
-    title: "Mapa de calor",
-    subtitle: "Distribuição geográfica por município",
-    body: "Visualize no mapa do Brasil o volume de qualquer medicamento ou princípio ativo, município a município. Filtre por mês para ver a evolução temporal da demanda em cada região.",
+    title: "Mapa",
+    subtitle: "Onde cada medicamento vende mais",
+    body: "Veja no mapa o volume de venda (unidades vendidas ao paciente) por estado e cidade. Busque um medicamento ou princípio ativo e escolha o mês. Vermelho = vende menos, azul = vende mais.",
     cta: { label: "Abrir Mapa", href: "/map" },
+  },
+  {
+    icon: Factory,
+    color: "text-rose-600",
+    bg: "bg-rose-50 dark:bg-rose-950/30",
+    title: "Alta demanda",
+    subtitle: "O que produzir e para onde mandar",
+    body: "Ranking de princípio ativo × estado (ou cidade) pela venda do último mês, pelo crescimento e pela venda por habitante. Mostra também uma sugestão de quantidade para o próximo mês.",
+    cta: { label: "Ver Alta demanda", href: "/alta-demanda" },
+  },
+  {
+    icon: Scale,
+    color: "text-sky-600",
+    bg: "bg-sky-50 dark:bg-sky-950/30",
+    title: "Mercado relativo",
+    subtitle: "Onde ainda há espaço para vender",
+    body: "Compara a venda por mil habitantes de cada cidade com a média do estado e de cidades parecidas. Cidade abaixo da média pode ser oportunidade.",
+    cta: { label: "Ver Mercado relativo", href: "/mercado-relativo" },
   },
   {
     icon: TrendingUp,
     color: "text-violet-600",
     bg: "bg-violet-50 dark:bg-violet-950/30",
-    title: "Análise de preços CMED",
-    subtitle: "PMC, market share e tendências de volume",
-    body: "Busque qualquer molécula para ver os preços máximos ao consumidor por fabricante, share de mercado, evolução de volume SNGPC mês a mês e distribuição por estado — tudo exportável em .txt ou CSV.",
-    cta: { label: "Explorar Preços", href: "/precos" },
+    title: "Preços CMED",
+    subtitle: "Preço e concorrentes de cada molécula",
+    body: "Busque uma molécula e veja o preço máximo ao consumidor (PMC) de cada fabricante, junto com a venda mês a mês e por estado. Dá para exportar em CSV.",
+    cta: { label: "Ver Preços", href: "/precos" },
   },
   {
     icon: Bell,
     color: "text-amber-600",
     bg: "bg-amber-50 dark:bg-amber-950/30",
-    title: "Alertas automáticos",
-    subtitle: "Spikes, quedas e riscos de ruptura",
-    body: "O engine analisa o SNGPC mensalmente e gera alertas de demanda (alta/queda), ganho competitivo regional e risco de stockout — com severidade (crítico, alto, médio) e link direto para análise da molécula.",
+    title: "Alertas",
+    subtitle: "Avisos quando a venda muda muito",
+    body: "Todo mês avisamos quando a venda de uma cidade dispara, despenca ou indica risco de ruptura: a cidade parou de vender, mas o estado não, sinal de falta do produto nas farmácias.",
     cta: { label: "Ver Alertas", href: "/alerts" },
   },
 ];
@@ -110,9 +128,9 @@ export default function OnboardingModal({ onClose }: { onClose: () => void }) {
         {step === 0 && (
           <div className="px-8 pb-2 grid grid-cols-3 gap-3">
             {[
-              { icon: BarChart3, label: "12 meses SNGPC" },
+              { icon: BarChart3, label: "Venda mês a mês" },
               { icon: Zap, label: "Alertas automáticos" },
-              { icon: CheckCircle2, label: "5.244 municípios" },
+              { icon: CheckCircle2, label: "+5 mil cidades" },
             ].map(({ icon: Icon, label }) => (
               <div key={label} className="flex flex-col items-center gap-1 p-3 rounded-xl bg-muted/50 text-center">
                 <Icon className="h-4 w-4 text-primary" />

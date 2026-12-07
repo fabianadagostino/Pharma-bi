@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Bell, AlertTriangle, TrendingUp, TrendingDown, Check, CheckCheck, RefreshCw, ChevronDown, ChevronUp, Mail } from "lucide-react";
+import { Bell, AlertTriangle, TrendingUp, TrendingDown, Check, CheckCheck, RefreshCw, ChevronDown, ChevronUp, Mail, Info } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { Link } from "wouter";
 
@@ -294,6 +294,26 @@ export default function Alerts() {
           <button type="button" onClick={() => setDigestMsg(null)} className="ml-2 opacity-60 hover:opacity-100">×</button>
         </div>
       )}
+
+      <div className="rounded-md bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 px-4 py-3 text-xs text-blue-900 dark:text-blue-200 flex items-start gap-2">
+        <Info className="h-4 w-4 mt-0.5 shrink-0" />
+        <div className="leading-snug space-y-1">
+          <p>
+            Os alertas comparam a <strong>Venda (sell-out SNGPC)</strong> de cada cidade × princípio ativo
+            no mês mais recente com os meses anteriores.
+          </p>
+          <ul className="list-disc pl-4 space-y-0.5">
+            <li><strong>Alta de demanda:</strong> a cidade vendeu mais de 1,6× a média dos 3 meses anteriores.</li>
+            <li><strong>Queda de demanda:</strong> a cidade vendeu menos de 40% da média dos 3 meses anteriores.</li>
+            <li>
+              <strong>Risco de ruptura:</strong> a venda <em>na cidade</em> caiu 40% ou mais, mas no <em>estado</em> ficou
+              estável ou subiu. Se as pessoas da região continuam comprando e só aquela cidade parou, o mais provável
+              é falta do produto nas farmácias (ruptura), e não queda de procura. É um indício, não uma confirmação:
+              vale checar com as farmácias ou com o distribuidor.
+            </li>
+          </ul>
+        </div>
+      </div>
 
       {/* Resumo por tipo */}
       {summary && summary.byType.length > 0 && (
