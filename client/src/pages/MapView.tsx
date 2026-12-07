@@ -55,6 +55,14 @@ const REGION_HEATMAP_DENSITY_COLORS: maplibregl.ExpressionSpecification = [
 ];
 
 /** heat=0 transparente; heat>0 entra na 1ª faixa (vermelho). Cortes = % do máximo. */
+/** Retorna o valor no percentil p (0-100) de um array ordenável. */
+function percentile(values: number[], p: number): number {
+  if (!values.length) return 1;
+  const sorted = [...values].sort((a, b) => a - b);
+  const idx = Math.ceil((p / 100) * sorted.length) - 1;
+  return sorted[Math.max(0, idx)] ?? 1;
+}
+
 function buildHeatQuartileColorExpression(maxVal: number): maplibregl.ExpressionSpecification {
   const max = Math.max(maxVal, 1);
   return buildHeatBreakColorExpression([max / 4, (2 * max) / 4, (3 * max) / 4]);
@@ -402,7 +410,12 @@ function heatScaleMax(
       values.push(...payload.layers.city.map((r) => r.value));
     }
   }
-  return Math.max(...values, 1);
+  if (!values.length) return 1;
+  // Para taxa por mil hab., usa P95 para evitar que municípios minúsculos
+  // (pop. < 2.000) com volumes moderados distorçam a escala de todo o mapa.
+  // Para absoluto, P99 (outliers extremos ainda ficam na cor máxima).
+  const cap = metric === "perThousand" ? percentile(values, 95) : percentile(values, 99);
+  return Math.max(cap, 1);
 }
 
 function formatStateHeatLabel(heat: number, estimated: boolean, metric: HeatMetric): string {
