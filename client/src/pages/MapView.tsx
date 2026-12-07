@@ -21,7 +21,7 @@ function resetMapHome(map: maplibregl.Map) {
     padding: MAP_HOME_PADDING,
   });
 }
-/** Bolinhas de farmácia (cor = volume) em qualquer zoom; rótulos só de perto. */
+/** Bolinhas de drogaria (cor = volume) em qualquer zoom; rótulos só de perto. */
 const ZOOM_PHARMACY_MARKERS = 0;
 const ZOOM_PHARMACY_LABELS = 11;
 /** Contorno dos municípios (aproxime o mapa) */
@@ -29,7 +29,7 @@ const ZOOM_MUN_BORDERS = 4.5;
 /** Nomes das cidades */
 const ZOOM_MUN_LABELS = 7;
 
-/** 4 faixas de 25% — menor vermelho, maior azul (estado, cidade, farmácia). */
+/** 4 faixas de 25% — menor vermelho, maior azul (estado, cidade, drogaria). */
 const HEAT_QUARTILE_LOW_TO_HIGH = [
   "#3b82f6",  // baixa demanda — azul
   "#facc15",  // média-baixa — amarelo
@@ -80,7 +80,7 @@ function buildHeatQuartileColorExpression(maxVal: number): maplibregl.Expression
   return buildHeatBreakColorExpression([max / 4, (2 * max) / 4, (3 * max) / 4]);
 }
 
-/** Cortes absolutos (ex.: quartis da distribuição das farmácias). */
+/** Cortes absolutos (ex.: quartis da distribuição das drogarias). */
 function buildHeatBreakColorExpression(breaks: [number, number, number]): maplibregl.ExpressionSpecification {
   return buildHeatBreakColorExpressionWithPalette(breaks, HEAT_QUARTILE_LOW_TO_HIGH);
 }
@@ -226,7 +226,7 @@ const HEAT_LEGEND_GRADIENT =
 
 let pharmacyDetailCount = 0;
 let pointHeatActive = { pharmacy: false, region: false };
-/** Estado/cidade ativos: heatmap de farmácia (pixels) não pode cobrir o polígono municipal. */
+/** Estado/cidade ativos: heatmap de drogaria (pixels) não pode cobrir o polígono municipal. */
 let areaChoroplethActive = false;
 
 type BaseLayer = "streets" | "satellite";
@@ -475,7 +475,7 @@ const GRANULARITY_OPTIONS: { id: HeatGranularity; label: string }[] = [
   { id: "state", label: "Estado" },
   { id: "region", label: "Região" },
   { id: "city", label: "Cidade" },
-  { id: "pharmacy", label: "Farmácias" },
+  { id: "pharmacy", label: "Drogarias" },
 ];
 
 const TILE_URLS: Record<BaseLayer, { tiles: string[]; attribution: string; maxzoom: number }> = {
@@ -1306,7 +1306,7 @@ function applyPharmacyDetail(
   updateHeatZoomVisibility(map);
 }
 
-/** Farmácias: só bolinhas coloridas por volume (sem heatmap de densidade). */
+/** Drogarias: só bolinhas coloridas por volume (sem heatmap de densidade). */
 function updateHeatZoomVisibility(map: maplibregl.Map) {
   const z = map.getZoom();
   const showMarkers = pharmacyDetailCount > 0;
@@ -1543,7 +1543,7 @@ export default function MapView() {
         if (prev.length <= 1) return prev;
         return prev.filter((g) => g !== id);
       }
-      // Estado, cidade e farmácias são mutuamente exclusivos.
+      // Estado, cidade e drogarias são mutuamente exclusivos.
       return [id];
     });
   }, []);
@@ -1855,7 +1855,7 @@ export default function MapView() {
         pharmacyPopupRef.current
           ?.setLngLat([lng, lat])
           .setHTML(
-            `<div class="text-sm"><strong>${escapeHtml(props.name ?? "Farmácia")}</strong><br/>`
+            `<div class="text-sm"><strong>${escapeHtml(props.name ?? "Drogaria")}</strong><br/>`
             + (addr ? `<span style="font-size:11px">${escapeHtml(addr)}</span><br/>` : "")
             + `<span class="text-red-600 font-medium">${escapeHtml(props.heatLabel ?? "")}</span><br/>`
             + `<span style="opacity:0.75;font-size:11px">Estimativa ponderada (SNGPC município — não é sell-out da loja)</span>`
@@ -2065,6 +2065,11 @@ export default function MapView() {
                       <span className="block text-xs text-muted-foreground truncate">
                         {medicationSuggestionSubtitle(m)}
                       </span>
+                      {m.presentation && (
+                        <span className="block text-[11px] text-muted-foreground/80 truncate" title={m.presentation}>
+                          {m.presentation}
+                        </span>
+                      )}
                     </button>
                   </li>
                   );
@@ -2172,7 +2177,7 @@ export default function MapView() {
                     aria-pressed={on}
                     title={
                       mapMode === "demand" && opt.id === "pharmacy"
-                          ? "Farmácia no modo Alta demanda: estimativa por rateio (porte da rede + densidade do bairro), mais grosseira que no modo por medicamento."
+                          ? "Drogaria no modo Alta demanda: estimativa por rateio (porte da rede + densidade do bairro), mais grosseira que no modo por medicamento."
                           : on
                             ? "Clique para desativar (precisa manter uma camada)"
                             : "Exclusivo: ativa só esta camada"
@@ -2199,7 +2204,7 @@ export default function MapView() {
                     value={yearMonth ?? ""}
                     onChange={(e) => setYearMonth(e.target.value || undefined)}
                     className="rounded-md border bg-background px-2 py-1 text-xs shrink-0"
-                    title="Período da venda exibido no mapa. SNGPC registra o que a farmácia vendeu ao paciente naquele mês — não é estoque, não é compra do distribuidor."
+                    title="Período da venda exibido no mapa. SNGPC registra o que a drogaria vendeu ao paciente naquele mês — não é estoque, não é compra do distribuidor."
                   >
                     <option value="">Histórico acumulado (todos os meses)</option>
                     {sorted.map((item, idx) => {
@@ -2343,10 +2348,10 @@ export default function MapView() {
                   Região: heatmap (manchas fundidas)
                 </li>
                 <li className={heatGranularities.includes("pharmacy") ? "text-foreground font-medium" : "text-muted-foreground"}>
-                  Farmácias: bolinhas coloridas (volume est.)
+                  Drogarias: bolinhas coloridas (volume est.)
                 </li>
                 <li className={mapZoom >= ZOOM_PHARMACY_LABELS ? "text-foreground font-medium" : "text-muted-foreground"}>
-                  ≥ {ZOOM_PHARMACY_LABELS} rótulos nas farmácias
+                  ≥ {ZOOM_PHARMACY_LABELS} rótulos nas drogarias
                 </li>
               <li className="text-muted-foreground pt-0.5 border-t mt-1">
                 Máx. zoom {MAP_MAX_ZOOM}
@@ -2377,12 +2382,12 @@ export default function MapView() {
               <p className="font-semibold mb-1">📊 De onde vêm os números</p>
               <p className="text-muted-foreground">
                 Dos dados públicos da <strong>ANVISA</strong>, que registram tudo
-                que as farmácias venderam no balcão (apenas remédios controlados
+                que as drogarias venderam no balcão (apenas remédios controlados
                 e antibióticos). O número no mapa é <strong>quanto de remédio
                 foi vendido ao paciente</strong>.
               </p>
               <p className="text-muted-foreground mt-1 italic">
-                Não é estoque na prateleira. Não é compra da farmácia junto ao
+                Não é estoque na prateleira. Não é compra da drogaria junto ao
                 distribuidor. É o que saiu para o cliente final.
               </p>
             </div>
@@ -2413,8 +2418,8 @@ export default function MapView() {
                       <strong>Cidade:</strong> cor = quanto vendeu na cidade.
                     </li>
                     <li>
-                      <strong>Farmácia:</strong> como a ANVISA não divulga loja por loja,
-                      a gente <em>distribui</em> o total da cidade entre as farmácias com base no
+                      <strong>Drogaria:</strong> como a ANVISA não divulga loja por loja,
+                      a gente <em>distribui</em> o total da cidade entre as drogarias com base no
                       tamanho da rede (grandes recebem mais). É uma <strong>estimativa</strong>,
                       útil pra visão geral, não pra decisão de loja específica.
                     </li>
@@ -2449,7 +2454,7 @@ export default function MapView() {
                 <p className="font-semibold mb-1">🗺️ O que o mapa mostra</p>
                 <p className="text-muted-foreground">
                   Quanto do <strong>remédio que você buscou</strong> foi vendido em
-                  cada estado, cidade ou farmácia. A busca procura pelo
+                  cada estado, cidade ou drogaria. A busca procura pelo
                   <strong> princípio ativo</strong> (ex.: você escolhe "Rivotril" e o
                   sistema busca por "Clonazepam" na base).
                 </p>
@@ -2476,7 +2481,7 @@ export default function MapView() {
               </p>
               <ul className="text-muted-foreground space-y-1 pl-4 list-disc mt-1">
                 <li>Cobre só controlados e antibióticos (não remédios sem receita).</li>
-                <li>Camada farmácia é estimativa, não vale pra decisão sobre uma loja específica.</li>
+                <li>Camada drogaria é estimativa, não vale pra decisão sobre uma loja específica.</li>
                 <li>Pra ver <em>ranking de prioridade de produção</em> por produto × região, com
                   quantidade sugerida, use a página <strong>Alta demanda</strong> no menu lateral.</li>
               </ul>
@@ -2510,7 +2515,7 @@ export default function MapView() {
                   ? `${formatRatePerThousand(citySummary.value)} un. / mil hab.`
                   : formatHeatUnits(citySummary.value, false)}
               </p>
-              <p className="text-[10px] text-muted-foreground leading-tight mt-0.5" title="SNGPC/ANVISA: registra a saída da farmácia para o paciente (sell-out). Não é estoque nem compras do distribuidor.">
+              <p className="text-[10px] text-muted-foreground leading-tight mt-0.5" title="SNGPC/ANVISA: registra a saída da drogaria para o paciente (sell-out). Não é estoque nem compras do distribuidor.">
                 unidades <strong>vendidas</strong> {yearMonth ? "no mês" : "no histórico"} · venda, não estoque
               </p>
               {citySummary.pctChange != null && (
@@ -2542,7 +2547,7 @@ export default function MapView() {
         <div
           className="rounded-md border bg-white/95 dark:bg-black/85 px-3 py-2 shadow-sm"
           role="img"
-          aria-label="Legenda: vermelho menor, azul maior; quatro faixas de vinte e cinco por cento"
+          aria-label="Legenda: azul menor, amarelo e laranja intermediários, vermelho maior; quatro faixas"
         >
           <p className="text-xs font-medium text-foreground mb-1">
             {mapMode === "demand"
@@ -2628,7 +2633,7 @@ export default function MapView() {
           )}
           {heatMetric === "perThousand" && !pharmacyLegendBreaks && (
             <p className="text-[10px] text-muted-foreground mt-1 leading-snug">
-              "Por mil hab." vale para estado e cidade. Farmácias seguem em volume estimado.
+              "Por mil hab." vale para estado e cidade. Drogarias seguem em volume estimado.
             </p>
           )}
           {heatGranularities.includes("region") && (
@@ -2638,7 +2643,7 @@ export default function MapView() {
           )}
           {heatGranularities.includes("pharmacy") && (
             <p className="text-[10px] text-muted-foreground mt-1.5 leading-snug border-t pt-1">
-              Farmácias: a venda da cidade dividida entre as lojas por estimativa (tamanho da rede + bairro).
+              Drogarias: a venda da cidade dividida entre as lojas por estimativa (tamanho da rede + bairro).
               Não temos a venda de cada loja.
             </p>
           )}

@@ -15,6 +15,7 @@ import {
   ReferenceLine,
 } from "recharts";
 import { trpc } from "@/lib/trpc";
+import { PageInfoButton, PageInfoPanel } from "@/components/PageInfo";
 import {
   medicationDoseLabel,
   medicationSuggestionSubtitle,
@@ -63,19 +64,14 @@ function medicationTitle(med: { name: string; presentation?: string | null }) {
   return dose ? `${med.name} · ${dose}` : med.name;
 }
 
-function IndicesInformativo({ referenceLabel }: { referenceLabel: string }) {
+/** Painel lateral "Como funcionam os índices". */
+function IndicesInformativo({ referenceLabel, onClose }: { referenceLabel: string; onClose: () => void }) {
   return (
-    <details className="rounded-lg border bg-muted/20 text-sm group open:bg-card open:shadow-sm">
-      <summary className="cursor-pointer list-none px-4 py-3 flex items-center gap-2 font-medium text-foreground hover:bg-muted/40 rounded-lg group-open:rounded-b-none">
-        <Info className="h-4 w-4 text-primary shrink-0" aria-hidden />
-        <span>Como funcionam os índices</span>
-        <span className="ml-auto text-xs font-normal text-muted-foreground group-open:hidden">Clique para expandir</span>
-      </summary>
-      <div className="px-4 pb-4 pt-1 space-y-4 text-muted-foreground border-t border-border/60">
+    <PageInfoPanel title="Como funcionam os índices" onClose={onClose}>
         <p className="text-foreground/90 leading-relaxed">
           Esta página usa dados do <strong className="font-medium text-foreground">SNGPC</strong> (movimentação
           de medicamentos sujeitos a controle no varejo), agregados por município e princípio ativo do
-          medicamento buscado. Não é sell-out completo de todas as farmácias nem prescrição individual.
+          medicamento buscado. Não é sell-out completo de todas as drogarias nem prescrição individual.
         </p>
 
         <div className="space-y-2">
@@ -120,8 +116,7 @@ function IndicesInformativo({ referenceLabel }: { referenceLabel: string }) {
           </p>
         </div>
 
-      </div>
-    </details>
+    </PageInfoPanel>
   );
 }
 
@@ -168,6 +163,8 @@ function CompareCard({ row, referenceLabel }: { row: CityRow | null; referenceLa
 
 export default function RelativeMarket() {
   const initial = useMemo(() => readInitialUrl(), []);
+  const [showInfo, setShowInfo] = useState(false);
+  const closeInfo = useCallback(() => setShowInfo(false), []);
   const [medSearch, setMedSearch] = useState(initial.search);
   const [debouncedMedSearch, setDebouncedMedSearch] = useState(initial.search.trim());
   const [selectedMedicationId, setSelectedMedicationId] = useState<number | null>(initial.medicationId);
@@ -292,6 +289,7 @@ export default function RelativeMarket() {
         <h1 className="text-2xl font-bold flex items-center gap-2 text-foreground">
           <Scale className="h-6 w-6 text-primary" />
           Mercado relativo
+          <PageInfoButton open={showInfo} onToggle={() => setShowInfo(v => !v)} label="Como funcionam os índices" />
         </h1>
         <p className="text-sm text-muted-foreground max-w-3xl">
           Penetração do SNGPC por habitante e comparação com a média do país/UF e com municípios de perfil
@@ -299,7 +297,7 @@ export default function RelativeMarket() {
         </p>
       </header>
 
-      <IndicesInformativo referenceLabel={referenceLabel} />
+      {showInfo && <IndicesInformativo referenceLabel={referenceLabel} onClose={closeInfo} />}
 
       <div className="flex flex-wrap gap-3 items-end">
         <div className="relative flex-1 min-w-[16rem] max-w-md">
@@ -352,10 +350,22 @@ export default function RelativeMarket() {
                       setSuggestionsDismissed(true);
                     }}
                   >
-                    <span className="font-medium">{m.name}</span>
-                    <span className="block text-xs text-muted-foreground">
+                    <span className="font-medium flex flex-wrap items-baseline gap-x-1.5 gap-y-0">
+                      {m.name}
+                      {medicationDoseLabel(m.presentation, m.name) && (
+                        <span className="text-primary text-xs font-semibold shrink-0">
+                          {medicationDoseLabel(m.presentation, m.name)}
+                        </span>
+                      )}
+                    </span>
+                    <span className="block text-xs text-muted-foreground truncate">
                       {medicationSuggestionSubtitle(m)}
                     </span>
+                    {m.presentation && (
+                      <span className="block text-[11px] text-muted-foreground/80 truncate" title={m.presentation}>
+                        {m.presentation}
+                      </span>
+                    )}
                   </button>
                 </li>
               ))}

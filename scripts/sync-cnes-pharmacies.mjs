@@ -101,7 +101,7 @@ async function main() {
         continue;
       }
 
-      const name = (row.nome_fantasia || row.nome_razao_social || "Farmácia").trim();
+      const name = (row.nome_fantasia || row.nome_razao_social || "Drogaria").trim();
       const neighborhood = row.bairro_estabelecimento?.trim() || null;
       const address = buildAddress(row);
       const latRaw = row.latitude_estabelecimento_decimo_grau;

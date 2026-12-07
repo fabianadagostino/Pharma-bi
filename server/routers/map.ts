@@ -478,7 +478,7 @@ export const mapRouter = router({
         estimated,
         source: "sngpc" as const,
         message: estimated
-          ? "Farmácias: estimativa ponderada (SNGPC município × porte da rede CNPJ + densidade do bairro)."
+          ? "Drogarias: estimativa ponderada (SNGPC município × porte da rede CNPJ + densidade do bairro)."
           : null,
       };
     }),

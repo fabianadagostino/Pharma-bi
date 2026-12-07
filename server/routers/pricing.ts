@@ -3,6 +3,7 @@ import { and, asc, desc, eq, ilike, isNotNull, sql, sum } from "drizzle-orm";
 import { authenticatedProcedure, router } from "../_core/trpc";
 import { medications, sngpcData } from "../../drizzle-pg/schema";
 import { getPgDb } from "../db-pg";
+import { getSngpcMonths } from "../sngpcMonths";
 import { medicationSearchWhere } from "../medicationSearch";
 
 function primaryIngredientToken(activeIngredient: string): string {
@@ -322,17 +323,13 @@ export const pricingRouter = router({
     .query(async ({ input }) => {
       const db = getPgDb();
 
-      const months = await db.execute(sql`
-        SELECT DISTINCT "yearMonth" FROM "sngpcData"
-        ORDER BY "yearMonth" DESC LIMIT 2
-      `);
-
-      const monthRows = months.rows as Array<{ yearMonth: string }>;
-      if (monthRows.length < 2) {
+      // Só meses completos: o mês mais recente da fonte costuma ser parcial.
+      const { full } = await getSngpcMonths(db);
+      if (full.length < 2) {
         return { currentMonth: null, prevMonth: null, gainers: [], losers: [] };
       }
 
-      const [currentMonth, prevMonth] = [monthRows[0]!.yearMonth, monthRows[1]!.yearMonth];
+      const [currentMonth, prevMonth] = [full[0]!, full[1]!];
 
       const rows = await db.execute(sql`
         WITH current_m AS (

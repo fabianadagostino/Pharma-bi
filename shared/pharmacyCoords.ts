@@ -36,5 +36,5 @@ export function haversineKm(lat1: number, lng1: number, lat2: number, lng2: numb
   return 2 * R * Math.asin(Math.sqrt(a));
 }
 
-/** Distância máxima razoável entre farmácia e centroide do município cadastrado. */
+/** Distância máxima razoável entre drogaria e centroide do município cadastrado. */
 export const MAX_PHARMACY_KM_FROM_MUNICIPALITY = 45;

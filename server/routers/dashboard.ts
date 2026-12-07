@@ -1,13 +1,14 @@
 import { count, sql } from "drizzle-orm";
 import { authenticatedProcedure, router } from "../_core/trpc";
 import { getPgDb } from "../db-pg";
+import { getSngpcMonths } from "../sngpcMonths";
 import { alerts, medications, municipalities, pharmacies, sngpcData } from "../../drizzle-pg/schema";
 
 export const dashboardRouter = router({
   summary: authenticatedProcedure.query(async () => {
     const db = getPgDb();
 
-    const [medCount, pharmCount, alertCount, sngpcStats] = await Promise.all([
+    const [medCount, pharmCount, alertCount, sngpcStats, sngpcMonths] = await Promise.all([
       db.select({ total: count() }).from(medications),
       db.select({ total: count() }).from(pharmacies),
       db.select({ total: count() }).from(alerts).where(sql`acknowledged = false`),
@@ -21,6 +22,7 @@ export const dashboardRouter = router({
           sum("totalUnits")::bigint                   AS total_units
         FROM "sngpcData"
       `),
+      getSngpcMonths(db),
     ]);
 
     const stats = sngpcStats.rows[0] as {
@@ -38,8 +40,10 @@ export const dashboardRouter = router({
       activeAlerts: alertCount[0]!.total,
       lastUpdate: new Date().toISOString(),
       sngpc: {
-        monthsCovered: stats.months,
-        latestMonth: stats.latest_month,
+        // Mês de referência = último mês COMPLETO (o mais recente da fonte costuma ser parcial).
+        monthsCovered: sngpcMonths.full.length,
+        latestMonth: sngpcMonths.full[0] ?? stats.latest_month,
+        partialMonths: sngpcMonths.partial,
         oldestMonth: stats.oldest_month,
         municipalitiesCovered: stats.municipalities_covered,
         activeIngredients: stats.active_ingredients,
@@ -73,13 +77,12 @@ export const dashboardRouter = router({
   /** Top princípios ativos por volume SNGPC no mês mais recente. */
   topIngredients: authenticatedProcedure.query(async () => {
     const db = getPgDb();
+    const { full } = await getSngpcMonths(db);
+    if (!full.length) return [];
     const rows = await db.execute(sql`
-      WITH latest AS (
-        SELECT max("yearMonth") AS ym FROM "sngpcData"
-      )
       SELECT s."activeIngredient", sum(s."totalUnits")::int AS units
-      FROM "sngpcData" s, latest
-      WHERE s."yearMonth" = latest.ym
+      FROM "sngpcData" s
+      WHERE s."yearMonth" = ${full[0]}
       GROUP BY s."activeIngredient"
       ORDER BY units DESC
       LIMIT 15
@@ -98,7 +101,10 @@ export const dashboardRouter = router({
       GROUP BY "yearMonth"
       ORDER BY "yearMonth" ASC
     `);
-    return rows.rows as Array<{ yearMonth: string; units: number; municipalities: number }>;
+    // Meses parciais (ainda incompletos na fonte) ficam fora: pareceriam uma queda que não existe.
+    const { partial } = await getSngpcMonths(db);
+    return (rows.rows as Array<{ yearMonth: string; units: number; municipalities: number }>)
+      .filter((r) => !partial.includes(r.yearMonth));
   }),
 
   /** Resumo de alertas por tipo/severidade. */
@@ -119,20 +125,21 @@ export const dashboardRouter = router({
   /** Top estados com maior variação de demanda. */
   topStates: authenticatedProcedure.query(async () => {
     const db = getPgDb();
+    const { full } = await getSngpcMonths(db);
+    if (!full.length) return [];
+    const cur = full[0]!;
+    const prev = full[1] ?? cur;
     const rows = await db.execute(sql`
-      WITH months AS (
-        SELECT DISTINCT "yearMonth" FROM "sngpcData" ORDER BY "yearMonth" DESC LIMIT 2
-      ),
-      current AS (
+      WITH current AS (
         SELECT state, sum("totalUnits")::int AS units
         FROM "sngpcData"
-        WHERE "yearMonth" = (SELECT max("yearMonth") FROM months)
+        WHERE "yearMonth" = ${cur}
         GROUP BY state
       ),
       previous AS (
         SELECT state, sum("totalUnits")::int AS units
         FROM "sngpcData"
-        WHERE "yearMonth" = (SELECT min("yearMonth") FROM months)
+        WHERE "yearMonth" = ${prev}
         GROUP BY state
       )
       SELECT c.state,
@@ -155,11 +162,14 @@ export const dashboardRouter = router({
    */
   topOpportunities: authenticatedProcedure.query(async () => {
     const db = getPgDb();
+    const { full } = await getSngpcMonths(db);
+    if (!full.length) return [];
+    const latestFull = full[0]!;
     const rows = await db.execute(sql`
       WITH sngpc_vol AS (
         SELECT "activeIngredient", SUM("totalUnits")::bigint AS total_units
         FROM "sngpcData"
-        WHERE "yearMonth" = (SELECT MAX("yearMonth") FROM "sngpcData")
+        WHERE "yearMonth" = ${latestFull}
         GROUP BY "activeIngredient"
         HAVING SUM("totalUnits") > 500
       ),

@@ -97,7 +97,7 @@ export default function HighDemand() {
           <p>
             <strong>O que você está vendo:</strong> ranking de pares{" "}
             <em>princípio ativo × {granularity === "state" ? "estado" : "município"}</em> pelo
-            <strong> Venda (sell-out SNGPC)</strong> (unidades vendidas pelas farmácias ao paciente).
+            <strong> Venda (sell-out SNGPC)</strong> (unidades vendidas pelas drogarias ao paciente).
             Valores impossíveis na fonte (erros de digitação da ANVISA) são substituídos pela mediana dos outros meses.
             Não é estoque nem compras do distribuidor.
           </p>

@@ -4,7 +4,8 @@
  * com base nos dados SNGPC agregados por município × princípio ativo.
  *
  * Lógica:
- *  - Pega os 2 meses mais recentes disponíveis
+ *  - Usa só meses "cheios" (volume ≥ 60% da mediana), como detect-stockouts.mjs:
+ *    o mês mais recente da fonte costuma estar incompleto e geraria falsas quedas
  *  - Compara o último mês com a média dos 3 meses anteriores
  *  - spike:  último > média × 1.6 e volume mínimo de 50 un.
  *  - drop:   último < média × 0.4 e volume mínimo de 50 un. na média
@@ -26,15 +27,31 @@ async function main() {
   const client = new pg.Client({ connectionString });
   await client.connect();
 
-  // Meses disponíveis, do mais recente ao mais antigo
+  // Meses com volume total, do mais recente ao mais antigo
   const { rows: monthRows } = await client.query(
-    `SELECT DISTINCT "yearMonth" FROM "sngpcData" ORDER BY "yearMonth" DESC LIMIT 6`
+    `SELECT "yearMonth", sum("totalUnits")::bigint AS units
+     FROM "sngpcData" GROUP BY "yearMonth" ORDER BY "yearMonth" DESC`
   );
-  const months = monthRows.map(r => r.yearMonth);
+  // Mês "cheio" = volume ≥ 60% da mediana; meses parciais ficam de fora.
+  const volumes = monthRows.map(r => Number(r.units)).sort((a, b) => a - b);
+  const threshold = (volumes[Math.floor(volumes.length / 2)] ?? 0) * 0.6;
+  const months = monthRows.filter(r => Number(r.units) >= threshold).map(r => r.yearMonth);
+  const partial = monthRows.filter(r => Number(r.units) < threshold).map(r => r.yearMonth);
+  if (partial.length) console.log(`Ignorando meses parciais: ${partial.join(", ")}`);
   if (months.length < 2) {
-    console.log("Dados insuficientes (menos de 2 meses). Importe mais meses com import-sngpc-history.mjs.");
+    console.log("Dados insuficientes (menos de 2 meses cheios). Importe mais meses com import-sngpc-history.mjs.");
     await client.end();
     return;
+  }
+
+  // Remove alertas de alta/queda gerados antes sobre meses parciais.
+  if (partial.length) {
+    const del = await client.query(
+      `DELETE FROM alerts WHERE type IN ('demand_spike','demand_drop')
+       AND (payload->>'yearMonth') = ANY($1)`,
+      [partial],
+    );
+    if (del.rowCount) console.log(`Removidos ${del.rowCount} alertas de meses parciais.`);
   }
 
   const lastMonth   = months[0];

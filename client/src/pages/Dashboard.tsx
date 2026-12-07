@@ -30,6 +30,49 @@ import {
   AreaChart,
 } from "recharts";
 import { Link } from "wouter";
+import { useCallback, useState } from "react";
+import { PageInfoButton, PageInfoPanel, PageInfoSection } from "@/components/PageInfo";
+
+/** Painel "Como a página funciona" do Dashboard. */
+function DashboardInfo({ onClose }: { onClose: () => void }) {
+  return (
+    <PageInfoPanel title="Como a página funciona" onClose={onClose}>
+      <p className="text-foreground/90 leading-relaxed">
+        Um resumo do mercado em uma tela. A <strong className="font-medium text-foreground">venda</strong> vem do
+        SNGPC (ANVISA): unidades que saíram da drogaria para o paciente (sell-out), por cidade e mês. Cobre só
+        controlados e antibióticos. Não é estoque.
+      </p>
+      <PageInfoSection title="Cartões do topo">
+        <p><strong className="font-medium text-foreground">Medicamentos:</strong> apresentações na tabela de preços CMED.</p>
+        <p><strong className="font-medium text-foreground">Drogarias:</strong> estabelecimentos cadastrados no CNES.</p>
+        <p><strong className="font-medium text-foreground">Alertas abertos:</strong> alertas ainda não marcados como lidos.</p>
+        <p><strong className="font-medium text-foreground">Unidades SNGPC:</strong> total de unidades vendidas em todo o histórico importado.</p>
+        <p><strong className="font-medium text-foreground">Municípios e princípios ativos:</strong> quantos aparecem com venda registrada.</p>
+      </PageInfoSection>
+      <PageInfoSection title="Alertas por tipo">
+        <p>Quantos alertas abertos existem de cada tipo e gravidade. Detalhes e regras na página Alertas.</p>
+      </PageInfoSection>
+      <PageInfoSection title="Top princípios ativos e estados">
+        <p>Os que mais venderam no mês de referência mostrado no topo da página.</p>
+      </PageInfoSection>
+      <PageInfoSection title="Maior crescimento e maior queda">
+        <p>Variação da venda de cada princípio ativo em relação ao mês anterior (MoM = mês contra mês).</p>
+      </PageInfoSection>
+      <PageInfoSection title="Categorias e fabricantes (CMED)">
+        <p>Quantas apresentações cada categoria e cada fabricante têm na tabela CMED. É tamanho de portfólio, não venda.</p>
+      </PageInfoSection>
+      <PageInfoSection title="Melhores oportunidades competitivas">
+        <p>
+          Princípios ativos que vendem muito e têm grande diferença de preço entre fabricantes. Muita diferença de
+          preço indica espaço para competir por preço.
+        </p>
+      </PageInfoSection>
+      <PageInfoSection title="Tendência mensal">
+        <p>Total de unidades vendidas por mês. Meses ainda incompletos na fonte da ANVISA não aparecem; o mês de referência é o último mês completo.</p>
+      </PageInfoSection>
+    </PageInfoPanel>
+  );
+}
 
 const CATEGORY_LABELS: Record<string, string> = {
   generic: "Genérico",
@@ -160,12 +203,27 @@ function StatCard({
 }
 
 export default function Dashboard() {
+  const [showInfo, setShowInfo] = useState(false);
+  const closeInfo = useCallback(() => setShowInfo(false), []);
   const { data: summary, isLoading } = trpc.dashboard.summary.useQuery();
   const { data: categories } = trpc.dashboard.topCategories.useQuery();
   const { data: manufacturers } = trpc.dashboard.topManufacturers.useQuery();
   const { data: monthlyTrend } = trpc.dashboard.monthlyTrend.useQuery();
   const { data: topIngredients } = trpc.dashboard.topIngredients.useQuery();
   const { data: alertsSummary } = trpc.dashboard.alertsSummary.useQuery();
+  // Um item por tipo de alerta (total + quantos são críticos), em vez de um por tipo × gravidade.
+  const alertsByType = (() => {
+    const order = ["critical", "high", "medium", "low"];
+    const map = new Map<string, { type: string; total: number; critical: number; worst: string }>();
+    for (const a of alertsSummary ?? []) {
+      const g = map.get(a.type) ?? { type: a.type, total: 0, critical: 0, worst: a.severity };
+      g.total += a.cnt;
+      if (a.severity === "critical") g.critical += a.cnt;
+      if (order.indexOf(a.severity) < order.indexOf(g.worst)) g.worst = a.severity;
+      map.set(a.type, g);
+    }
+    return [...map.values()].sort((x, y) => y.total - x.total);
+  })();
   const { data: topStates } = trpc.dashboard.topStates.useQuery();
   const { data: topMovers } = trpc.pricing.topMovers.useQuery({ limit: 10 });
   const { data: topOpportunities } = trpc.dashboard.topOpportunities.useQuery();
@@ -219,7 +277,9 @@ export default function Dashboard() {
         <h1 className="text-2xl font-bold flex items-center gap-2">
           <LayoutDashboard className="h-6 w-6" />
           Dashboard
+          <PageInfoButton open={showInfo} onToggle={() => setShowInfo(v => !v)} label="Como a página funciona" />
         </h1>
+        {showInfo && <DashboardInfo onClose={closeInfo} />}
         {sngpc?.latestMonth && (
           <span className="text-xs text-muted-foreground">
             SNGPC ref. {formatYearMonth(sngpc.latestMonth)} ·{" "}
@@ -229,7 +289,7 @@ export default function Dashboard() {
       </div>
 
       {/* KPIs principais */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-8 gap-3">
         <StatCard
           label="Medicamentos"
           value={summary?.totalMedications ?? 0}
@@ -237,7 +297,7 @@ export default function Dashboard() {
           icon={Pill}
         />
         <StatCard
-          label="Farmácias"
+          label="Drogarias"
           value={summary?.totalPharmacies ?? 0}
           sub="CNES cadastradas"
           icon={Building2}
@@ -270,23 +330,30 @@ export default function Dashboard() {
         />
 
         {/* Alertas abertos — detalhamento por tipo */}
-        <div className="bg-card border rounded-lg px-3 py-2">
-          <div className="flex items-center gap-1.5">
+        <div className="bg-card border rounded-lg px-3 py-2 col-span-2">
+          <div className="flex items-center gap-1.5 mb-1">
             <Bell className="h-3.5 w-3.5 text-primary" />
             <span className="text-[10px] text-muted-foreground font-medium uppercase tracking-wide truncate">Alertas por tipo</span>
           </div>
-          {(alertsSummary ?? []).length > 0 ? (
-            <div className="space-y-0.5 overflow-y-auto max-h-[60px]">
-              {(alertsSummary ?? []).slice(0, 4).map((a, i) => (
-                <div key={i} className="flex items-center justify-between gap-1 text-[11px] leading-tight">
-                  <div className="flex items-center gap-1 min-w-0">
-                    <span
-                      className="w-1.5 h-1.5 rounded-full shrink-0"
-                      style={{ background: SEVERITY_COLORS[a.severity] ?? "#999" }}
-                    />
-                    <span className="truncate">{ALERT_TYPE_LABELS[a.type] ?? a.type}</span>
+          {alertsByType.length > 0 ? (
+            <div className="space-y-1">
+              {alertsByType.map((g) => (
+                <div key={g.type} className="min-w-0 text-[11px] leading-tight">
+                  <div className="flex items-center justify-between gap-1">
+                    <div className="flex items-center gap-1 min-w-0">
+                      <span
+                        className="w-1.5 h-1.5 rounded-full shrink-0"
+                        style={{ background: SEVERITY_COLORS[g.worst] ?? "#999" }}
+                      />
+                      <span className="truncate">{ALERT_TYPE_LABELS[g.type] ?? g.type}</span>
+                      {g.critical > 0 && (
+                        <span className="text-primary font-medium whitespace-nowrap shrink-0">
+                          · {g.critical.toLocaleString("pt-BR")} críticos
+                        </span>
+                      )}
+                    </div>
+                    <span className="font-semibold tabular-nums shrink-0">{g.total.toLocaleString("pt-BR")}</span>
                   </div>
-                  <span className="font-semibold tabular-nums shrink-0">{a.cnt}</span>
                 </div>
               ))}
             </div>
@@ -324,6 +391,7 @@ export default function Dashboard() {
           ) : (
             <p className="text-sm text-muted-foreground">Sem dados SNGPC.</p>
           )}
+          <p className="text-[11px] text-muted-foreground mt-3 leading-snug">Os princípios ativos com mais unidades vendidas ao paciente no mês, somando o Brasil inteiro.</p>
         </div>
 
         {/* Top estados por volume */}
@@ -342,6 +410,7 @@ export default function Dashboard() {
           ) : (
             <p className="text-sm text-muted-foreground">Sem dados.</p>
           )}
+          <p className="text-[11px] text-muted-foreground mt-3 leading-snug">Unidades vendidas por estado no mês. ▲▼ = variação sobre o mês anterior; verde subiu mais de 10%, vermelho caiu mais de 10%.</p>
         </div>
       </div>
 
@@ -367,6 +436,7 @@ export default function Dashboard() {
                 </div>
               ))}
             </div>
+            <p className="text-[11px] text-muted-foreground mt-3 leading-snug">Princípios ativos cuja venda no Brasil inteiro mais subiu em relação ao mês anterior, e quantas unidades venderam no mês.</p>
           </div>
           <div className="bg-card border rounded-lg p-5">
             <h2 className="text-sm font-semibold mb-1 flex items-center gap-1.5">
@@ -382,6 +452,7 @@ export default function Dashboard() {
                 </div>
               ))}
             </div>
+            <p className="text-[11px] text-muted-foreground mt-3 leading-snug">Princípios ativos cuja venda no Brasil inteiro mais caiu em relação ao mês anterior, e quantas unidades venderam no mês.</p>
           </div>
         </div>
       )}
@@ -412,6 +483,7 @@ export default function Dashboard() {
           ) : (
             <p className="text-sm text-muted-foreground">Sem dados</p>
           )}
+          <p className="text-[11px] text-muted-foreground mt-3 leading-snug">Quantas apresentações de cada categoria existem na tabela de preços CMED. Não é venda.</p>
         </div>
 
         <div className="bg-card border rounded-lg p-5">
@@ -424,6 +496,7 @@ export default function Dashboard() {
           ) : (
             <p className="text-sm text-muted-foreground">Sem dados</p>
           )}
+          <p className="text-[11px] text-muted-foreground mt-3 leading-snug">Fabricantes com mais apresentações na tabela CMED (tamanho do portfólio, não venda).</p>
         </div>
       </div>
 
@@ -453,6 +526,7 @@ export default function Dashboard() {
               </div>
             ))}
           </div>
+          <p className="text-[11px] text-muted-foreground mt-3 leading-snug">Princípios ativos que vendem muito e têm grande diferença de preço entre fabricantes (disp. = quanto o mais caro custa acima do mais barato). Espaço para competir por preço.</p>
         </div>
       )}
 
@@ -494,6 +568,7 @@ export default function Dashboard() {
             Sem dados de tendência. Importe mais meses do SNGPC.
           </div>
         )}
+        <p className="text-[11px] text-muted-foreground mt-3 leading-snug">Total de unidades vendidas por mês no Brasil. Meses ainda incompletos na fonte da ANVISA não aparecem.</p>
       </div>
     </div>
   );

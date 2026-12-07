@@ -370,7 +370,7 @@ export const marketRouter = router({
         state: z.string().length(2).optional(),
         /** Opcional: filtra por princípio ativo (token simples, ILIKE %x%). */
         activeIngredient: z.string().min(2).optional(),
-        /** Se true, também rateia as unidades por farmácia (aproximação). */
+        /** Se true, também rateia as unidades por drogaria (aproximação). */
         includePharmacy: z.boolean().default(false),
       }),
     )
@@ -567,11 +567,11 @@ export const marketRouter = router({
         1,
       );
 
-      // Rateio por farmácia (opcional). Aplica o mesmo algoritmo do mapa por
+      // Rateio por drogaria (opcional). Aplica o mesmo algoritmo do mapa por
       // medicamento (porte da rede + densidade do bairro), mas sobre o total
       // somado de todos os princípios ativos ou do filtro ativo.
       // ATENÇÃO: é uma aproximação mais grosseira do que no modo por produto,
-      // porque diferentes farmácias/redes especializam em classes diferentes.
+      // porque diferentes drogarias/redes especializam em classes diferentes.
       let pharmacyPoints: Awaited<ReturnType<typeof distributeByPharmacies>>["points"] = [];
       let estimated = false;
       if (input.includePharmacy && city.length > 0) {

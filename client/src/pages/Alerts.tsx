@@ -136,7 +136,7 @@ function AlertCard({
         <div className="mt-3 pt-3 border-t border-black/10 text-xs space-y-1">
           {!!p.yearMonth && <p><span className="opacity-70">Período:</span> {formatYM(String(p.yearMonth))}</p>}
           {/* demand_spike / demand_drop */}
-          {p.units != null && <p><span className="opacity-70">Unidades (mês):</span> {Number(p.units).toLocaleString("pt-BR")}</p>}
+          {p.units != null && <p><span className="opacity-70">Unidades vendidas (mês):</span> {Number(p.units).toLocaleString("pt-BR")}</p>}
           {p.avgUnits != null && type !== "competitor_gain" && type !== "stockout_predicted" && (
             <p><span className="opacity-70">Média histórica:</span> {Number(p.avgUnits).toLocaleString("pt-BR", { maximumFractionDigits: 0 })}</p>
           )}
@@ -176,7 +176,7 @@ function AlertCard({
                 <p className="opacity-70">Comparação: {formatYM(String(p.prevYearMonth))} → {formatYM(String(p.yearMonth))}</p>
               )}
               <p className="opacity-70 italic">
-                Proxy: queda local sem queda regional sugere falta de produto na gôndola, não queda de demanda. Confirme com farmácia ou sell-in.
+                Proxy: queda local sem queda regional sugere falta de produto na gôndola, não queda de demanda. Confirme com drogaria ou sell-in.
               </p>
             </>
           )}
@@ -308,8 +308,8 @@ export default function Alerts() {
             <li>
               <strong>Risco de ruptura:</strong> a venda <em>na cidade</em> caiu 40% ou mais, mas no <em>estado</em> ficou
               estável ou subiu. Se as pessoas da região continuam comprando e só aquela cidade parou, o mais provável
-              é falta do produto nas farmácias (ruptura), e não queda de procura. É um indício, não uma confirmação:
-              vale checar com as farmácias ou com o distribuidor.
+              é falta do produto nas drogarias (ruptura), e não queda de procura. É um indício, não uma confirmação:
+              vale checar com as drogarias ou com o distribuidor.
             </li>
           </ul>
         </div>

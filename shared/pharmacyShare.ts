@@ -1,4 +1,4 @@
-/** Rateio ponderado SNGPC municipal → farmácias CNES (estimativa). */
+/** Rateio ponderado SNGPC municipal → drogarias CNES (estimativa). */
 
 export type ChainTier = "large" | "regional" | "independent";
 
@@ -98,7 +98,7 @@ export type SharePharmacyInput = {
 };
 
 /**
- * Calcula pesos e fatias para as farmácias de um município.
+ * Calcula pesos e fatias para as drogarias de um município.
  * `rootCountsNational`: mapa raiz CNPJ → nº de lojas no Brasil.
  */
 export function computeCityPharmacyShares(
