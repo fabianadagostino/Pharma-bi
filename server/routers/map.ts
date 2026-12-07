@@ -48,6 +48,8 @@ export type HeatPoint = {
   chainName?: string | null;
   /** ID da rede (chains.id), para selecionar a logo correta no cliente. */
   chainId?: number | null;
+  /** Porte da rede conforme tabela chains (autoridade), não inferido por CNPJ. */
+  chainTier?: "large" | "regional" | "independent" | null;
 };
 
 function primaryIngredientToken(activeIngredient: string): string {
@@ -76,6 +78,7 @@ function distributeByPharmacies(
     coordSuspect?: boolean;
     chainName?: string | null;
     chainId?: number | null;
+    chainTier?: "large" | "regional" | "independent" | null;
   }>,
   mode: "neighborhood" | "pharmacy",
 ): { regions: HeatRegion[]; points: HeatPoint[]; estimated: boolean } {
@@ -122,6 +125,7 @@ function distributeByPharmacies(
         tier: alloc?.tier,
         chainName: p.chainName ?? null,
         chainId: p.chainId ?? null,
+        chainTier: p.chainTier ?? null,
       });
 
       const nb = neighborhoodDisplayLabel(p.neighborhood);
@@ -304,6 +308,7 @@ export const mapRouter = router({
           munLng: municipalities.lng,
           chainName: chains.name,
           chainId: chains.id,
+          chainTier: chains.tier,
         })
         .from(pharmacies)
         .leftJoin(municipalities, eq(municipalities.ibgeCode, pharmacies.cityIbge))
@@ -332,6 +337,7 @@ export const mapRouter = router({
           coordSuspect,
           chainName: row.chainName ?? null,
           chainId: row.chainId ?? null,
+          chainTier: row.chainTier ?? null,
         }];
       });
 

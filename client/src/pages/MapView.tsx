@@ -237,6 +237,7 @@ type HeatPayload = {
     tier?: "large" | "regional" | "independent";
     chainName?: string | null;
     chainId?: number | null;
+    chainTier?: "large" | "regional" | "independent" | null;
   }>;
   maxValue: number;
   estimated: boolean;
@@ -820,7 +821,7 @@ async function addAllOverlays(map: maplibregl.Map, stateGeo: any, munGeo: any, b
     id: "pharmacy-chain-badge",
     type: "symbol",
     source: "pharmacy-detail",
-    minzoom: 11,
+    minzoom: 9,
     filter: ["any", ["has", "chainLogoId"], ["!=", ["get", "chainAbbr"], ""]],
     layout: {
       visibility: "none",
@@ -1083,7 +1084,8 @@ function applyPharmacyDetail(
     .map((p) => {
       const sharePct = p.share != null ? Math.round(p.share * 1000) / 10 : null;
       const tierLabel = p.tier ? TIER_LABEL_PT[p.tier] : null;
-      const isChain = p.tier === "large" || p.tier === "regional";
+      // chainTier vem da tabela chains (autoridade); tier é calculado por CNPJ
+      const isChain = (p.chainTier ?? p.tier) === "large" || (p.chainTier ?? p.tier) === "regional";
       const hasLogo = isChain && p.chainId != null && CHAIN_LOGO_IDS.has(p.chainId);
       const chainAbbr = isChain && !hasLogo && p.chainName
         ? p.chainName.split(/\s+/).map((w) => w[0]).join("").toUpperCase().slice(0, 4)
