@@ -243,13 +243,85 @@ const TIER_LABEL_PT: Record<"large" | "regional" | "independent", string> = {
 /** IDs de redes que têm logo baixada em /chain-logos/{id}.png */
 const CHAIN_LOGO_IDS = new Set([1, 2, 3, 4, 17, 33, 40, 41, 44, 55, 62, 152, 386, 555, 606, 1519, 2608, 3101]);
 
+/** Desenha um balão branco (tipo pin) com a logo dentro e retorna ImageData. */
+function drawBalloonIcon(logoCanvas: HTMLCanvasElement): ImageData {
+  const scale = 2;
+  // Dimensões lógicas do balão: 56×72px; físicas @2x: 112×144px
+  const W = 56 * scale;
+  const balloonH = 56 * scale; // altura da parte circular
+  const tailH = 16 * scale;    // altura da ponta
+  const H = balloonH + tailH;
+  const r = (W - 8 * scale) / 2; // raio do círculo interno
+  const cx = W / 2;
+  const cy = balloonH / 2;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext("2d")!;
+
+  // Sombra suave
+  ctx.shadowColor = "rgba(0,0,0,0.25)";
+  ctx.shadowBlur = 6 * scale;
+  ctx.shadowOffsetY = 2 * scale;
+
+  // Forma do balão: círculo + triângulo na base
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fillStyle = "#ffffff";
+  ctx.fill();
+
+  ctx.shadowColor = "transparent";
+  // Ponta triangular
+  ctx.beginPath();
+  ctx.moveTo(cx - 7 * scale, cy + r * 0.65);
+  ctx.lineTo(cx, cy + r + tailH - 2 * scale);
+  ctx.lineTo(cx + 7 * scale, cy + r * 0.65);
+  ctx.closePath();
+  ctx.fillStyle = "#ffffff";
+  ctx.fill();
+
+  // Borda sutil do círculo
+  ctx.strokeStyle = "rgba(0,0,0,0.12)";
+  ctx.lineWidth = 1.5 * scale;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Logo clippada dentro do círculo com padding
+  const pad = 8 * scale;
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, r - 1.5 * scale, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.drawImage(logoCanvas, cx - r + pad, cy - r + pad, (r - pad) * 2, (r - pad) * 2);
+  ctx.restore();
+
+  return ctx.getImageData(0, 0, W, H);
+}
+
+function loadImageElement(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = src;
+  });
+}
+
 async function loadChainLogos(map: maplibregl.Map): Promise<void> {
   const promises = [...CHAIN_LOGO_IDS].map(async (id) => {
     if (map.hasImage(`chain-logo-${id}`)) return;
     try {
-      const img = await map.loadImage(`/chain-logos/${id}.png`);
+      const img = await loadImageElement(`/chain-logos/${id}.png`);
+      // Converter HTMLImageElement → canvas auxiliar
+      const tmp = document.createElement("canvas");
+      tmp.width = img.naturalWidth || 64;
+      tmp.height = img.naturalHeight || 64;
+      tmp.getContext("2d")!.drawImage(img, 0, 0);
+      const balloon = drawBalloonIcon(tmp);
       if (!map.hasImage(`chain-logo-${id}`)) {
-        map.addImage(`chain-logo-${id}`, img.data, { pixelRatio: 2 });
+        map.addImage(`chain-logo-${id}`, balloon, { pixelRatio: 2 });
       }
     } catch { /* logo não disponível — ignora */ }
   });
@@ -736,19 +808,18 @@ async function addAllOverlays(map: maplibregl.Map, stateGeo: any, munGeo: any, b
     type: "symbol",
     source: "pharmacy-detail",
     minzoom: 11,
-    filter: ["has", "chainLogoId"],
+    filter: ["any", ["has", "chainLogoId"], ["!=", ["get", "chainAbbr"], ""]],
     layout: {
       visibility: "none",
-      "icon-image": ["concat", "chain-logo-", ["get", "chainLogoId"]],
-      "icon-size": 0.35,
-      "icon-offset": [0, -60],
+      "icon-image": ["case", ["has", "chainLogoId"], ["concat", "chain-logo-", ["get", "chainLogoId"]], ""],
+      "icon-size": 1.0,
       "icon-anchor": "bottom",
       "icon-allow-overlap": true,
       "icon-ignore-placement": true,
       "text-field": ["case", ["has", "chainLogoId"], "", ["get", "chainAbbr"]],
-      "text-size": 9,
+      "text-size": 10,
       "text-font": ["Noto Sans Bold"],
-      "text-offset": [0, -2.2],
+      "text-offset": [0, -2.4],
       "text-anchor": "bottom",
       "text-allow-overlap": true,
       "text-ignore-placement": true,
@@ -757,7 +828,9 @@ async function addAllOverlays(map: maplibregl.Map, stateGeo: any, munGeo: any, b
       "text-color": "#ffffff",
       "text-halo-color": "#1d4ed8",
       "text-halo-width": 2,
-    },
+      "text-background-color": "#1d4ed8",
+      "text-background-opacity": 0.9,
+    } as any,
   });
 
   ensureBorderLayersOnTop(map);
