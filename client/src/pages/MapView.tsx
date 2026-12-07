@@ -311,19 +311,23 @@ function drawBalloonIcon(logoSrc: HTMLImageElement | ImageBitmap): HTMLCanvasEle
   return canvas;
 }
 
+const _chainLogoLoading = new Set<number>();
+
 async function loadChainLogos(map: maplibregl.Map): Promise<void> {
   const promises = [...CHAIN_LOGO_IDS].map(async (id) => {
     const key = `chain-logo-${id}`;
-    if (map.hasImage(key)) return;
+    if (map.hasImage(key) || _chainLogoLoading.has(id)) return;
+    _chainLogoLoading.add(id);
     try {
-      // map.loadImage é a API oficial e lida com todos os detalhes de CORS/cache
       const { data } = await map.loadImage(`/chain-logos/${id}.png`);
-      if (map.hasImage(key)) return;
-      const balloonCanvas = drawBalloonIcon(data as HTMLImageElement | ImageBitmap);
-      // Passa HTMLCanvasElement diretamente — evita getImageData e SecurityError
-      map.addImage(key, balloonCanvas as any, { pixelRatio: 2 });
+      if (!map.hasImage(key)) {
+        const balloonCanvas = drawBalloonIcon(data as HTMLImageElement | ImageBitmap);
+        map.addImage(key, balloonCanvas as any, { pixelRatio: 2 });
+      }
     } catch (e) {
-      console.warn(`[chain-logo] falha ao carregar id=${id}:`, e);
+      console.warn(`[chain-logo] falha id=${id}:`, e);
+    } finally {
+      _chainLogoLoading.delete(id);
     }
   });
   await Promise.all(promises);
@@ -831,12 +835,10 @@ async function addAllOverlays(map: maplibregl.Map, stateGeo: any, munGeo: any, b
       "text-ignore-placement": true,
     },
     paint: {
-      "text-color": "#ffffff",
-      "text-halo-color": "#1d4ed8",
-      "text-halo-width": 2,
-      "text-background-color": "#1d4ed8",
-      "text-background-opacity": 0.9,
-    } as any,
+      "text-color": "#1d4ed8",
+      "text-halo-color": "#ffffff",
+      "text-halo-width": 3,
+    },
   });
 
   ensureBorderLayersOnTop(map);
