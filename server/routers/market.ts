@@ -1,9 +1,12 @@
 import { z } from "zod";
+import { primaryIngredientToken } from "@shared/ingredientToken";
 import { and, asc, eq, ilike, inArray, isNotNull, max, sql, sum } from "drizzle-orm";
 import { authenticatedProcedure, router } from "../_core/trpc";
 import { chains, medications, municipalities, pharmacies, sngpcData } from "../../drizzle-pg/schema";
 import { getPgDb } from "../db-pg";
-import { medicationSearchWhere } from "../medicationSearch";
+import { medicationSearchWhere, unaccent } from "../medicationSearch";
+import { wordRegex } from "./pricing";
+import { getSngpcMonths } from "../sngpcMonths";
 import {
   haversineKm,
   MAX_PHARMACY_KM_FROM_MUNICIPALITY,
@@ -22,16 +25,6 @@ import {
 /** Mês anterior abaixo disso não gera MoM confiável (ex.: 3 → 900 un. = +30.000%). */
 const MIN_MOM_BASE = 100;
 
-function primaryIngredientToken(activeIngredient: string): string {
-  const normalized = activeIngredient
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
-    .toUpperCase()
-    .replace(/^CLORIDRATO\s+DE\s+/i, "")
-    .replace(/^CLORIDRATO\s+/i, "")
-    .trim();
-  return normalized.split(/\s+/)[0] ?? normalized;
-}
 
 export type MarketMunicipalityRow = {
   ibgeCode: string;
@@ -108,15 +101,20 @@ export const marketRouter = router({
       }
 
       const token = primaryIngredientToken(med.activeIngredient);
-      const ingredientPattern = `%${token}%`;
+      // Princípio ativo como palavra inteira e sem acento (antes: trecho do nome, "CITALOPRAM"
+      // somava ESCITALOPRAM). Período: só o último mês completo (antes: todo o histórico,
+      // incluindo meses parciais, com rótulo do mês mais recente).
+      const ingredientMatch = sql`${unaccent(sngpcData.activeIngredient)} ~* ${wordRegex(token)}`;
+      const refMonth = (await getSngpcMonths(db)).full[0] ?? null;
+      const monthMatch = sql`${sngpcData.yearMonth} = ${refMonth ?? ""}`;
 
       const [meta] = await db
         .select({
-          latestMonth: max(sngpcData.yearMonth),
+          latestMonth: sql<string | null>`${refMonth}::text`,
           totalUnits: sum(sngpcData.totalUnits),
         })
         .from(sngpcData)
-        .where(ilike(sngpcData.activeIngredient, ingredientPattern));
+        .where(and(ingredientMatch, monthMatch));
 
       if (!meta?.totalUnits || Number(meta.totalUnits) === 0) {
         return {
@@ -152,11 +150,8 @@ export const marketRouter = router({
         .innerJoin(municipalities, eq(municipalities.ibgeCode, sngpcData.cityIbge))
         .where(
           input.state
-            ? and(
-              ilike(sngpcData.activeIngredient, ingredientPattern),
-              eq(municipalities.state, input.state),
-            )
-            : ilike(sngpcData.activeIngredient, ingredientPattern),
+            ? and(ingredientMatch, monthMatch, eq(municipalities.state, input.state))
+            : and(ingredientMatch, monthMatch),
         )
         .groupBy(
           sngpcData.cityIbge,
@@ -319,13 +314,18 @@ export const marketRouter = router({
       }
 
       const token = primaryIngredientToken(activeIngredient);
-      const pattern = `%${token}%`;
+      // Mesma regra da página: palavra inteira, sem acento, só meses completos.
+      const { full: fullMonths } = await getSngpcMonths(db);
+      const match = and(
+        sql`${unaccent(sngpcData.activeIngredient)} ~* ${wordRegex(token)}`,
+        fullMonths.length ? inArray(sngpcData.yearMonth, fullMonths) : sql`false`,
+      );
 
       const geoFilter = input.cityIbge
-        ? and(ilike(sngpcData.activeIngredient, pattern), eq(sngpcData.cityIbge, input.cityIbge))
+        ? and(match, eq(sngpcData.cityIbge, input.cityIbge))
         : input.state
-          ? and(ilike(sngpcData.activeIngredient, pattern), eq(sngpcData.state, input.state))
-          : ilike(sngpcData.activeIngredient, pattern);
+          ? and(match, eq(sngpcData.state, input.state))
+          : match;
 
       const rows = await db
         .select({

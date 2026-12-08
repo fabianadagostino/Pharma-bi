@@ -38,6 +38,7 @@ type CityRow = {
   index: number | null;
   peerIndex: number | null;
   peerClusterLabel: string | null;
+  peerReferenceSource?: "cluster" | "state" | "national" | null;
 };
 
 function readInitialUrl(): {
@@ -62,6 +63,17 @@ function medicationTitle(med: { name: string; presentation?: string | null }) {
   return dose ? `${med.name} · ${dose}` : med.name;
 }
 
+/** Traduz um índice (=100) em frase: 173 → "Vende 73% a mais por habitante que X." */
+function indexPhrase(index: number | null, target: string): string | null {
+  if (index == null || !Number.isFinite(index)) return null;
+  const r = Math.round(index);
+  if (r === 100) return `Vende o mesmo por habitante que ${target}.`;
+  if (r >= 200) return `Vende ${(index / 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} vezes o que vende, por habitante, ${target}.`;
+  return r > 100
+    ? `Vende ${r - 100}% a mais por habitante que ${target}.`
+    : `Vende ${100 - r}% a menos por habitante que ${target}.`;
+}
+
 /** Painel lateral "Como funcionam os índices". */
 function IndicesInformativo({ referenceLabel, onClose }: { referenceLabel: string; onClose: () => void }) {
   return (
@@ -75,8 +87,9 @@ function IndicesInformativo({ referenceLabel, onClose }: { referenceLabel: strin
         <div className="space-y-2">
           <h3 className="text-xs font-semibold uppercase tracking-wide text-foreground">Taxa (un. / mil hab.)</h3>
           <p className="leading-relaxed">
-            Volume SNGPC do município ÷ população (IBGE) × 1.000. Mede intensidade de movimentação no canal
-            controlado em relação ao tamanho da cidade.
+            Venda SNGPC do município no <strong className="font-medium text-foreground">último mês completo</strong>
+            {" "}÷ população (IBGE) × 1.000. Mede a intensidade de venda no canal controlado em relação ao tamanho da
+            cidade. Meses ainda incompletos na fonte ficam de fora.
           </p>
         </div>
 
@@ -126,6 +139,15 @@ function CompareCard({ row, referenceLabel }: { row: CityRow | null; referenceLa
       </div>
     );
   }
+  const refTarget = referenceLabel === "Brasil" ? "o Brasil inteiro" : `o estado ${referenceLabel} inteiro`;
+  const refRateOf = referenceLabel === "Brasil" ? "todo o Brasil" : `todo o estado ${referenceLabel}`;
+  // Referência que o servidor realmente usou para o índice vs pares.
+  const peerTarget =
+    row?.peerReferenceSource === "state"
+      ? `a cidade típica de ${row.state} (mediana do estado: o grupo de pares tem menos de 3 cidades com dado)`
+      : row?.peerReferenceSource === "national"
+        ? `a média de ${referenceLabel === "Brasil" ? "todo o Brasil" : `todo o estado ${referenceLabel}`} (sem cidades parecidas com dado)`
+        : "uma cidade típica do grupo de pares (mediana das cidades parecidas)";
   return (
     <div className="rounded-lg border bg-card p-4 space-y-2">
       <p className="font-semibold text-foreground leading-tight">
@@ -133,7 +155,7 @@ function CompareCard({ row, referenceLabel }: { row: CityRow | null; referenceLa
         <span className="text-muted-foreground font-normal text-sm"> · {row.state}</span>
       </p>
       <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
-        <dt className="text-muted-foreground">Volume SNGPC</dt>
+        <dt className="text-muted-foreground">Venda SNGPC no mês</dt>
         <dd className="text-right font-medium tabular-nums">{row.units.toLocaleString("pt-BR")} un.</dd>
         <dt className="text-muted-foreground">População</dt>
         <dd className="text-right tabular-nums">
@@ -143,10 +165,26 @@ function CompareCard({ row, referenceLabel }: { row: CityRow | null; referenceLa
         <dd className="text-right tabular-nums">{formatRatePerThousand(row.ratePerThousand)} / mil hab.</dd>
         <dt className="text-muted-foreground">Índice ({referenceLabel}=100)</dt>
         <dd className="text-right tabular-nums">{formatRelativeIndex(row.index)}</dd>
+        {indexPhrase(row.index, refTarget) && (
+          <dd className="col-span-2 text-[11px] text-muted-foreground leading-snug -mt-0.5">
+            {indexPhrase(row.index, refTarget)} (taxa do município ÷ taxa de {refRateOf}, × 100)
+          </dd>
+        )}
         <dt className="text-muted-foreground">Índice vs pares (=100)</dt>
         <dd className="text-right font-semibold text-primary tabular-nums">
           {formatRelativeIndex(row.peerIndex)}
         </dd>
+        {indexPhrase(row.peerIndex, peerTarget) && (
+          <dd className="col-span-2 text-[11px] text-muted-foreground leading-snug -mt-0.5">
+            {indexPhrase(row.peerIndex, peerTarget)}{" "}
+            {(() => {
+              const quem = row.peerReferenceSource === "cluster" || !row.peerReferenceSource ? "cidades do mesmo perfil" : "a referência";
+              return row.peerIndex! < 100
+                ? `Abaixo de 100: vende menos que ${quem}, possível oportunidade.`
+                : `Acima de 100: já vende mais que ${quem}.`;
+            })()}
+          </dd>
+        )}
         {row.peerClusterLabel && (
           <>
             <dt className="text-muted-foreground col-span-2 text-[11px] leading-snug pt-1">
@@ -421,7 +459,9 @@ export default function RelativeMarket() {
               <p className="text-xs text-muted-foreground uppercase tracking-wide">Princípio ativo</p>
               <p className="text-sm font-medium mt-1">{data.activeIngredient}</p>
               {data.latestMonth && (
-                <p className="text-xs text-muted-foreground mt-1">SNGPC agregado · ref. mês {data.latestMonth}</p>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Venda SNGPC do último mês completo: {data.latestMonth.slice(4, 6)}/{data.latestMonth.slice(0, 4)}
+                </p>
               )}
             </div>
             <div className="rounded-lg border bg-card p-4">
@@ -640,8 +680,8 @@ export default function RelativeMarket() {
                     <th className="px-3 py-2 font-medium text-right">Unidades</th>
                     <th className="px-3 py-2 font-medium text-right">Pop.</th>
                     <th className="px-3 py-2 font-medium text-right">/ mil hab.</th>
-                    <th className="px-3 py-2 font-medium text-right">Índice {referenceLabel}</th>
-                    <th className="px-3 py-2 font-medium text-right">Índice pares</th>
+                    <th className="px-3 py-2 font-medium text-right" title={`Taxa do município ÷ taxa de ${referenceLabel === "Brasil" ? "todo o Brasil" : `todo o estado ${referenceLabel}`} × 100. Ex.: 173 = vende 73% a mais por habitante.`}>Índice {referenceLabel}</th>
+                    <th className="px-3 py-2 font-medium text-right" title="Taxa do município ÷ mediana das cidades parecidas (mesma UF, porte e IDH) × 100. Abaixo de 100 = vende menos que cidades do mesmo perfil.">Índice pares</th>
                     <th className="px-3 py-2 font-medium hidden lg:table-cell">Grupo de pares</th>
                   </tr>
                 </thead>

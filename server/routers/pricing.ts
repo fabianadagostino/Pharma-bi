@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { primaryIngredientToken } from "@shared/ingredientToken";
 import { and, asc, desc, eq, ilike, isNotNull, sql, sum } from "drizzle-orm";
 import { authenticatedProcedure, router } from "../_core/trpc";
 import { medications, sngpcData } from "../../drizzle-pg/schema";
@@ -24,16 +25,6 @@ export function wordRegex(term: string): string {
   return `(^|[^A-Za-zÀ-ÿ0-9])${escaped}($|[^A-Za-zÀ-ÿ0-9])`;
 }
 
-function primaryIngredientToken(activeIngredient: string): string {
-  return activeIngredient
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
-    .toUpperCase()
-    .replace(/^CLORIDRATO\s+DE\s+/i, "")
-    .replace(/^CLORIDRATO\s+/i, "")
-    .trim()
-    .split(/\s+/)[0] ?? activeIngredient;
-}
 
 /**
  * Escolhe o princípio ativo de referência para uma busca.

@@ -1,9 +1,11 @@
 import { z } from "zod";
+import { primaryIngredientToken } from "@shared/ingredientToken";
 import { eq, ilike, isNotNull, or, sql, sum, max, and } from "drizzle-orm";
 import { authenticatedProcedure, router } from "../_core/trpc";
 import { chains, medications, municipalities, pharmacies, sngpcData } from "../../drizzle-pg/schema";
 import { getPgDb } from "../db-pg";
-import { medicationSearchWhere } from "../medicationSearch";
+import { medicationSearchWhere, unaccent } from "../medicationSearch";
+import { wordRegex } from "./pricing";
 import {
   haversineKm,
   MAX_PHARMACY_KM_FROM_MUNICIPALITY,
@@ -56,16 +58,6 @@ export type HeatPoint = {
   chainTier?: "large" | "regional" | "independent" | null;
 };
 
-function primaryIngredientToken(activeIngredient: string): string {
-  const normalized = activeIngredient
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
-    .toUpperCase()
-    .replace(/^CLORIDRATO\s+DE\s+/i, "")
-    .replace(/^CLORIDRATO\s+/i, "")
-    .trim();
-  return normalized.split(/\s+/)[0] ?? normalized;
-}
 
 export function distributeByPharmacies(
   cityTotals: Map<string, number>,
@@ -235,11 +227,12 @@ export const mapRouter = router({
       }
 
       const token = primaryIngredientToken(med.activeIngredient);
-      const ingredientPattern = `%${token}%`;
+      // Palavra inteira e sem acento: "CITALOPRAM" não soma ESCITALOPRAM.
+      const ingredientMatch = sql`${unaccent(sngpcData.activeIngredient)} ~* ${wordRegex(token)}`;
 
       const baseWhere = input.yearMonth
-        ? and(ilike(sngpcData.activeIngredient, ingredientPattern), eq(sngpcData.yearMonth, input.yearMonth))
-        : ilike(sngpcData.activeIngredient, ingredientPattern);
+        ? and(ingredientMatch, eq(sngpcData.yearMonth, input.yearMonth))
+        : ingredientMatch;
 
       const [meta] = await db
         .select({
@@ -309,7 +302,7 @@ export const mapRouter = router({
           .from(sngpcData)
           .where(
             and(
-              ilike(sngpcData.activeIngredient, ingredientPattern),
+              ingredientMatch,
               sql`${sngpcData.yearMonth} < ${input.yearMonth}`,
             ),
           );
@@ -324,7 +317,7 @@ export const mapRouter = router({
             .from(sngpcData)
             .where(
               and(
-                ilike(sngpcData.activeIngredient, ingredientPattern),
+                ingredientMatch,
                 eq(sngpcData.yearMonth, prevMonth),
               ),
             )
