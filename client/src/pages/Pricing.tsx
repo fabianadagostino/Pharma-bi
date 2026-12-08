@@ -15,7 +15,7 @@ function fmt(n: number, decimals = 2) {
 function fmtPmc(n: number) {
   return `R$ ${fmt(n)}`;
 }
-/** Faixa de PMC (mín–máx) por fabricante, no mesmo formato das listas de barras do Dashboard. */
+/** Faixa de preço (menor–maior PMC) por fabricante, no mesmo formato das listas de barras do Dashboard. */
 function PmcRangeList({ data, color = "hsl(0,98%,48%)" }: {
   data: { name: string; fullName: string; minPmc: number; maxPmc: number }[];
   color?: string;
@@ -92,7 +92,14 @@ function PricingInfo({ onClose }: { onClose: () => void }) {
       </PageInfoSection>
       <PageInfoSection title="PF e PMC">
         <p>{b("PF")} (preço fábrica, sem impostos): teto para a venda da indústria à farmácia/distribuidor.</p>
-        <p>{b("PMC")} (preço máximo ao consumidor): teto para a venda da farmácia ao paciente.</p>
+        <p>
+          {b("PMC")} (preço máximo ao consumidor): {b("teto legal")} para a venda da farmácia ao paciente, definido pela
+          CMED/Anvisa. A farmácia pode vender abaixo, nunca acima. O valor muda com a alíquota de ICMS de cada estado.
+        </p>
+        <p>
+          Produtos marcados {b("liberado")} estão no regime de preço liberado da CMED (não regulado): o valor não é um
+          teto fixado pela CMED.
+        </p>
       </PageInfoSection>
       <PageInfoSection title="Apresentação">
         <p>
@@ -112,7 +119,7 @@ function PricingInfo({ onClose }: { onClose: () => void }) {
           centenas e não serve para comparar preço.
         </p>
       </PageInfoSection>
-      <PageInfoSection title="Resumo e PMC por fabricante">
+      <PageInfoSection title="Resumo e faixa de teto legal por fabricante">
         <p>
           Menor, médio e maior PMC da apresentação escolhida, e quantos fabricantes a vendem. O gráfico mostra a
           faixa de PMC de cada fabricante.
@@ -216,9 +223,9 @@ export default function Pricing() {
         `─── PREÇOS CMED ───`,
         r.price ? [
           `Produtos: ${r.price.productCount}  |  Fabricantes: ${r.price.manufacturerCount}`,
-          `PMC mínimo: ${fmtPmcV(r.price.minPmc)}`,
-          `PMC médio:  ${fmtPmcV(r.price.avgPmc)}`,
-          `PMC máximo: ${fmtPmcV(r.price.maxPmc)}`,
+          `Menor teto legal: ${fmtPmcV(r.price.minPmc)}`,
+          `Teto legal médio: ${fmtPmcV(r.price.avgPmc)}`,
+          `Maior teto legal: ${fmtPmcV(r.price.maxPmc)}`,
           `Dispersão:  ${r.price.dispersionPct.toFixed(1)}%`,
         ].join("\n") : "Sem dados CMED.",
         ``,
@@ -428,15 +435,15 @@ export default function Pricing() {
               {pricing.summary && (
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   <div className="rounded-md bg-muted/40 p-3">
-                    <p className="text-xs text-muted-foreground">PMC mínimo</p>
+                    <p className="text-xs text-muted-foreground" title="Cada fabricante tem seu próprio teto legal de venda ao consumidor (PMC), definido pela CMED/Anvisa. A farmácia pode vender abaixo, nunca acima.">Menor teto legal</p>
                     <p className="text-lg font-bold text-green-600">{fmtPmc(pricing.summary.minPmc)}</p>
                   </div>
                   <div className="rounded-md bg-muted/40 p-3">
-                    <p className="text-xs text-muted-foreground">PMC médio</p>
+                    <p className="text-xs text-muted-foreground" title="Cada fabricante tem seu próprio teto legal de venda ao consumidor (PMC), definido pela CMED/Anvisa. A farmácia pode vender abaixo, nunca acima.">Teto legal médio</p>
                     <p className="text-lg font-bold">{fmtPmc(pricing.summary.avgPmc)}</p>
                   </div>
                   <div className="rounded-md bg-muted/40 p-3">
-                    <p className="text-xs text-muted-foreground">PMC máximo</p>
+                    <p className="text-xs text-muted-foreground" title="Cada fabricante tem seu próprio teto legal de venda ao consumidor (PMC), definido pela CMED/Anvisa. A farmácia pode vender abaixo, nunca acima.">Maior teto legal</p>
                     <p className="text-lg font-bold text-red-600">{fmtPmc(pricing.summary.maxPmc)}</p>
                   </div>
                   <div className="rounded-md bg-muted/40 p-3">
@@ -446,6 +453,12 @@ export default function Pricing() {
                   </div>
                 </div>
               )}
+              {pricing.summary && (
+                <p className="text-[11px] text-muted-foreground leading-snug">
+                  Cada fabricante tem seu próprio teto legal (PMC) definido pela CMED. O preço praticado na farmácia
+                  costuma ser menor e não está nesta base. Menor e maior comparam os fabricantes desta apresentação.
+                </p>
+              )}
             </div>
 
             {/* Gráfico PMC por fabricante */}
@@ -453,11 +466,11 @@ export default function Pricing() {
               <div className="rounded-xl border bg-card p-4">
                 <h3 className="text-sm font-semibold mb-3 flex items-center gap-1.5">
                   <Building2 className="h-4 w-4" />
-                  PMC por fabricante (mín–máx)
+                  Faixa de teto legal por fabricante
                 </h3>
                 <PmcRangeList data={manufacturerChartData} />
                 <p className="text-[11px] text-muted-foreground mt-3 leading-snug">
-                  Preço máximo ao consumidor (PMC, tabela CMED) das apresentações de cada fabricante. O trecho vermelho
+                  Preço máximo ao consumidor (PMC, teto legal da tabela CMED) das apresentações de cada fabricante. O trecho vermelho
                   vai do menor ao maior PMC; quando é só um ponto, o fabricante tem um único preço. Passe o mouse para ver o nome completo.
                 </p>
               </div>
@@ -594,7 +607,7 @@ export default function Pricing() {
                       <th className="text-left px-4 py-2">Fabricante</th>
                       <th className="text-left px-4 py-2">Apresentação</th>
                       <th className="text-right px-4 py-2">PF</th>
-                      <th className="text-right px-4 py-2">PMC</th>
+                      <th className="text-right px-4 py-2" title="Preço máximo ao consumidor: teto legal de venda na farmácia definido pela CMED/Anvisa. A farmácia pode vender abaixo, nunca acima.">PMC (teto legal)</th>
                       <th className="text-left px-4 py-2">Tarja</th>
                     </tr>
                   </thead>
@@ -609,6 +622,14 @@ export default function Pricing() {
                         </td>
                         <td className="px-4 py-2 text-right tabular-nums font-semibold text-blue-600">
                           {fmtPmc(p.cmedPmc)}
+                          {p.regimenPreco === "Liberado" && (
+                            <span
+                              className="ml-1.5 rounded px-1 py-0.5 text-[10px] font-medium bg-amber-100 text-amber-800 align-middle"
+                              title="Regime de preço liberado na CMED (não regulado): o valor não é um teto fixado pela CMED."
+                            >
+                              liberado
+                            </span>
+                          )}
                         </td>
                         <td className="px-4 py-2 text-xs">
                           {p.tarja?.replace("Tarja ", "") ?? "—"}
@@ -642,8 +663,8 @@ export default function Pricing() {
                   <tr>
                     <th className="text-left px-4 py-2">#</th>
                     <th className="text-left px-4 py-2">Princípio Ativo</th>
-                    <th className="text-right px-4 py-2">PMC mín</th>
-                    <th className="text-right px-4 py-2">PMC máx</th>
+                    <th className="text-right px-4 py-2" title="Cada fabricante tem seu próprio teto legal de venda ao consumidor (PMC), definido pela CMED/Anvisa. A farmácia pode vender abaixo, nunca acima.">Menor teto legal</th>
+                    <th className="text-right px-4 py-2" title="Cada fabricante tem seu próprio teto legal de venda ao consumidor (PMC), definido pela CMED/Anvisa. A farmácia pode vender abaixo, nunca acima.">Maior teto legal</th>
                     <th className="text-right px-4 py-2">Dispersão (variação)</th>
                     <th className="text-right px-4 py-2">Fabricantes</th>
                     <th className="px-4 py-2"></th>

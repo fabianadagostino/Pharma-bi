@@ -33,8 +33,12 @@ function MedicationsInfo({ onClose }: { onClose: () => void }) {
           fitoterápico etc. O número ao lado de cada uma é quantas apresentações existem.
         </p>
       </PageInfoSection>
-      <PageInfoSection title="PMC (R$)">
-        <p>Preço máximo ao consumidor: o teto legal de venda na farmácia. O preço praticado costuma ser menor.</p>
+      <PageInfoSection title="PMC – teto legal (R$)">
+        <p>
+          Preço máximo ao consumidor: o {b("teto legal")} de venda na farmácia, definido pela CMED/Anvisa. A farmácia
+          pode vender abaixo, nunca acima; o preço praticado costuma ser menor.
+        </p>
+        <p>Produtos marcados {b("liberado")} estão no regime de preço liberado da CMED: o valor não é um teto fixado pela CMED.</p>
       </PageInfoSection>
       <PageInfoSection title="Escudo vermelho">
         <p>Medicamento controlado: tarja preta ou tarja vermelha “sob restrição” na tabela CMED. São esses, junto com os antibióticos, que aparecem na venda do SNGPC.</p>
@@ -151,7 +155,7 @@ export default function Medications() {
                 <th className="text-left p-3 font-medium hidden md:table-cell">Princípio Ativo</th>
                 <th className="text-left p-3 font-medium hidden lg:table-cell">Fabricante</th>
                 <th className="text-left p-3 font-medium">Categoria</th>
-                <th className="text-right p-3 font-medium">PMC (R$)</th>
+                <th className="text-right p-3 font-medium" title="Preço máximo ao consumidor: teto legal de venda na farmácia definido pela CMED/Anvisa. A farmácia pode vender abaixo, nunca acima.">PMC – teto legal (R$)</th>
                 <th className="text-center p-3 font-medium w-10"></th>
                 <th className="p-3 font-medium text-xs text-muted-foreground hidden xl:table-cell">Explorar</th>
               </tr>
@@ -180,6 +184,14 @@ export default function Medications() {
                     {med.cmedPmc
                       ? Number(med.cmedPmc).toLocaleString("pt-BR", { minimumFractionDigits: 2 })
                       : "—"}
+                    {med.regimenPreco === "Liberado" && (
+                      <span
+                        className="ml-1.5 rounded px-1 py-0.5 text-[10px] font-sans font-medium bg-amber-100 text-amber-800 align-middle"
+                        title="Regime de preço liberado na CMED (não regulado): o valor não é um teto fixado pela CMED."
+                      >
+                        liberado
+                      </span>
+                    )}
                   </td>
                   <td className="p-3 text-center">
                     {med.isControlled && (

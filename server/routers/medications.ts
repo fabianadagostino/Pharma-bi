@@ -40,6 +40,7 @@ export const medicationsRouter = router({
             category: medications.category,
             therapeuticClass: medications.therapeuticClass,
             cmedPmc: medications.cmedPmc,
+            regimenPreco: medications.regimenPreco,
             isControlled: medications.isControlled,
             tarja: medications.tarja,
           })

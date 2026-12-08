@@ -53,7 +53,7 @@ async function findPivot(db: ReturnType<typeof getPgDb>, search: string) {
 export const pricingRouter = router({
   /**
    * Comparativo de preços CMED para uma molécula:
-   * todos os fabricantes, PMC mín/máx/médio, dispersão.
+   * todos os fabricantes, menor/maior/médio PMC, dispersão.
    */
   competitorPricing: authenticatedProcedure
     .input(
