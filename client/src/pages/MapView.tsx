@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useCallback, useMemo } from "react";
+import PageGuide from "@/components/PageGuide";
 import { fmtDec } from "@/lib/numero";
 import { Link } from "wouter";
 import { Map as MapIcon, Satellite, MapPin, Search, X, Info } from "lucide-react";
@@ -1995,6 +1996,9 @@ export default function MapView() {
         }
       `}</style>
       <div ref={containerRef} className="pharma-map-container absolute inset-0" />
+
+      {/* Explicação da tela, logo abaixo da barra superior do mapa (canto esquerdo, longe do zoom) */}
+      <PageGuide path="/map" variant="floating" className="absolute top-[3.75rem] left-3 z-10 max-w-xl" />
 
       <div className="absolute top-0 left-0 right-0 z-20 flex h-14 items-center justify-between gap-3 px-4 bg-white dark:bg-card border-b overflow-visible">
         <div className="flex min-w-0 flex-1 items-center gap-2 overflow-visible">

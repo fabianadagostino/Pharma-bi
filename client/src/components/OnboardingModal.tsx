@@ -1,8 +1,7 @@
 import { useState } from "react";
 import { useLocation } from "wouter";
 import {
-  LayoutDashboard, Map, TrendingUp, Bell, ArrowRight,
-  ArrowLeft, X, Pill, CheckCircle2, BarChart3, Zap, Factory, Scale,
+  ArrowRight, ArrowLeft, X, Pill, CheckCircle2, BarChart3, Zap,
 } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { cn } from "@/lib/utils";
@@ -14,62 +13,8 @@ const STEPS = [
     bg: "bg-primary/10",
     title: "Bem-vindo ao Pharma BI AI",
     subtitle: "Onde e quanto cada medicamento vende no Brasil",
-    body: "Usamos dados públicos: a venda das drogarias ao paciente (SNGPC/ANVISA), a tabela de preços (CMED) e a população (IBGE). A venda do SNGPC cobre controlados e antibióticos e chega por cidade e mês. Não temos estoque nem venda por loja.",
-    cta: null,
-  },
-  {
-    icon: LayoutDashboard,
-    color: "text-primary",
-    bg: "bg-primary/10",
-    title: "Dashboard",
-    subtitle: "O resumo do mercado em uma tela",
-    body: "Veja a venda total mês a mês, quais princípios ativos mais subiram e mais caíram em relação ao mês anterior e quantos alertas estão abertos.",
-    cta: { label: "Ver Dashboard", href: "/dashboard" },
-  },
-  {
-    icon: Map,
-    color: "text-primary",
-    bg: "bg-primary/10",
-    title: "Mapa",
-    subtitle: "Onde cada medicamento vende mais",
-    body: "Veja no mapa o volume de venda (unidades vendidas ao paciente) por estado e cidade. Busque um medicamento ou princípio ativo e escolha o mês. Azul = vende menos, vermelho = vende mais.",
-    cta: { label: "Abrir Mapa", href: "/map" },
-  },
-  {
-    icon: Factory,
-    color: "text-primary",
-    bg: "bg-primary/10",
-    title: "Alta demanda",
-    subtitle: "O que produzir e para onde mandar",
-    body: "Ranking de princípio ativo × estado (ou cidade) pela venda do último mês, pelo crescimento e pela venda por habitante. Mostra também uma sugestão de quantidade para o próximo mês.",
-    cta: { label: "Ver Alta demanda", href: "/alta-demanda" },
-  },
-  {
-    icon: Scale,
-    color: "text-primary",
-    bg: "bg-primary/10",
-    title: "Mercado relativo",
-    subtitle: "Onde ainda há espaço para vender",
-    body: "Compara a venda por mil habitantes de cada cidade com a média do estado e de cidades parecidas. Cidade abaixo da média pode ser oportunidade.",
-    cta: { label: "Ver Mercado relativo", href: "/mercado-relativo" },
-  },
-  {
-    icon: TrendingUp,
-    color: "text-primary",
-    bg: "bg-primary/10",
-    title: "Preços CMED",
-    subtitle: "Preço e concorrentes de cada molécula",
-    body: "Busque uma molécula e veja o teto legal de preço (PMC, definido pela CMED) de cada fabricante, sem impostos e com a faixa por ICMS do estado, junto com a venda mês a mês e por estado. O preço praticado costuma ser menor. Dá para exportar em CSV.",
-    cta: { label: "Ver Preços", href: "/precos" },
-  },
-  {
-    icon: Bell,
-    color: "text-primary",
-    bg: "bg-primary/10",
-    title: "Alertas",
-    subtitle: "Avisos quando a venda muda muito",
-    body: "Todo mês avisamos quando a venda de uma cidade dispara, despenca ou indica risco de ruptura: a cidade parou de vender, mas o estado não, sinal de falta do produto nas drogarias.",
-    cta: { label: "Ver Alertas", href: "/alerts" },
+    body: "Cada tela tem, no topo, uma explicação curta de como usá-la. Usamos dados públicos: a venda das drogarias ao paciente (SNGPC/ANVISA), a tabela de preços (CMED) e a população (IBGE). A venda do SNGPC cobre controlados e antibióticos e chega por cidade e mês. Não temos estoque nem venda por loja.",
+    cta: null as { label: string; href: string } | null,
   },
 ];
 
@@ -116,9 +61,11 @@ export default function OnboardingModal({ onClose }: { onClose: () => void }) {
           </div>
 
           {/* Texto */}
-          <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground mb-1">
-            {step + 1} de {STEPS.length}
-          </p>
+          {STEPS.length > 1 && (
+            <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground mb-1">
+              {step + 1} de {STEPS.length}
+            </p>
+          )}
           <h2 className="text-xl font-bold mb-1">{current.title}</h2>
           <p className="text-sm font-medium text-muted-foreground mb-4">{current.subtitle}</p>
           <p className="text-sm text-muted-foreground leading-relaxed">{current.body}</p>
@@ -144,7 +91,7 @@ export default function OnboardingModal({ onClose }: { onClose: () => void }) {
         <div className="flex items-center justify-between px-8 py-5 border-t">
           {/* Dots */}
           <div className="flex gap-1.5">
-            {STEPS.map((_, i) => (
+            {STEPS.length > 1 && STEPS.map((_, i) => (
               <button
                 key={i}
                 type="button"

@@ -1,6 +1,7 @@
 import { Link, useLocation } from "wouter";
 import { trpc } from "@/lib/trpc";
 import OnboardingModal from "./OnboardingModal";
+import PageGuide, { SELF_PLACED_GUIDES } from "./PageGuide";
 import { PageHeaderSlotContext } from "./PageHeader";
 import {
   LayoutDashboard,
@@ -190,6 +191,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             </a>
           </div>
         )}
+        {!SELF_PLACED_GUIDES.has(location) && <PageGuide path={location} />}
         <main className="flex-1 overflow-auto">
           <PageHeaderSlotContext.Provider value={headerSlot}>{children}</PageHeaderSlotContext.Provider>
         </main>
