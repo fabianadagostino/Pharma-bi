@@ -33,6 +33,8 @@ import { Link } from "wouter";
 import { useCallback, useState } from "react";
 import { PageInfoButton, PageInfoPanel, PageInfoSection } from "@/components/PageInfo";
 import { abrevFabricante } from "@/lib/fabricante";
+import { HBarList } from "@/components/HBarList";
+import { PageHeader } from "@/components/PageHeader";
 
 /** Painel "Como a página funciona" do Dashboard. */
 function DashboardInfo({ onClose }: { onClose: () => void }) {
@@ -124,33 +126,6 @@ function abrevIngrediente(name: string): string {
     .replace(/^(ACIDO|ÁCIDO) /i, "")
     .trim();
   return s || name.trim().toUpperCase();
-}
-
-function HBarList({ data, color = "hsl(0,98%,48%)" }: {
-  data: { label: string; value: number; fullLabel?: string; color?: string; sub?: string }[];
-  color?: string;
-}) {
-  const max = Math.max(...data.map((d) => d.value), 1);
-  return (
-    <div className="space-y-2">
-      {data.map((d, i) => (
-        <div key={i} title={d.fullLabel ?? d.label}>
-          <div className="flex items-baseline justify-between gap-2 text-xs mb-0.5">
-            <span className="font-medium">{d.label}</span>
-            <span className="tabular-nums text-muted-foreground whitespace-nowrap">
-              {fmt(d.value)}{d.sub ? <span className="ml-1 text-[10px]">{d.sub}</span> : null}
-            </span>
-          </div>
-          <div className="w-full h-2 rounded-sm overflow-hidden bg-muted/30">
-            <div
-              className="h-full rounded-sm transition-[width]"
-              style={{ width: `${(d.value / max) * 100}%`, backgroundColor: d.color ?? color, minWidth: 4 }}
-            />
-          </div>
-        </div>
-      ))}
-    </div>
-  );
 }
 
 function formatYearMonth(ym: string) {
@@ -265,7 +240,7 @@ export default function Dashboard() {
 
   return (
     <div className="p-6 space-y-6 max-w-[1400px]">
-      <div className="flex items-center justify-between">
+      <PageHeader>
         <h1 className="text-2xl font-bold flex items-center gap-2">
           <LayoutDashboard className="h-6 w-6" />
           Dashboard
@@ -278,7 +253,7 @@ export default function Dashboard() {
             {sngpc.monthsCovered} {sngpc.monthsCovered === 1 ? "mês" : "meses"} de histórico
           </span>
         )}
-      </div>
+      </PageHeader>
 
       {/* KPIs principais */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-8 gap-3">

@@ -3,6 +3,7 @@ import { Bell, AlertTriangle, TrendingUp, TrendingDown, Check, CheckCheck, Refre
 import { trpc } from "@/lib/trpc";
 import { Link } from "wouter";
 import { PageInfoButton, PageInfoPanel, PageInfoSection } from "@/components/PageInfo";
+import { PageHeader } from "@/components/PageHeader";
 
 type AlertType = "demand_spike" | "demand_drop" | "stockout_predicted" | "competitor_gain" | "price_change";
 type Severity = "critical" | "high" | "medium" | "low";
@@ -301,7 +302,7 @@ export default function Alerts() {
 
   return (
     <div className="p-6 max-w-5xl space-y-6">
-      <div className="flex items-center justify-between flex-wrap gap-3">
+      <PageHeader>
         <h1 className="text-2xl font-bold flex items-center gap-2">
           <Bell className="h-6 w-6" />
           Alertas
@@ -347,7 +348,7 @@ export default function Alerts() {
             {sendDigest.isPending ? "Enviando…" : "Receber por email"}
           </button>
         </div>
-      </div>
+      </PageHeader>
 
       {digestMsg && (
         <div className="rounded-md bg-blue-50 dark:bg-blue-950/30 border border-blue-200 px-4 py-2 text-sm text-blue-800 dark:text-blue-200 flex justify-between items-center">

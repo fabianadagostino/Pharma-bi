@@ -48,7 +48,7 @@ export function PageInfoPanel({
 
   return (
     <aside
-      className="fixed top-[26px] right-4 z-40 w-[24rem] max-w-[calc(100vw-2rem)] max-h-[calc(100vh-130px)] overflow-y-auto rounded-md border bg-white dark:bg-card shadow-lg text-sm"
+      className="fixed top-[120px] lg:top-16 right-4 z-40 w-[24rem] max-w-[calc(100vw-2rem)] max-h-[calc(100vh-136px)] lg:max-h-[calc(100vh-80px)] overflow-y-auto rounded-md border bg-white dark:bg-card shadow-lg text-sm"
       aria-label={title}
     >
       <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b sticky top-0 bg-white dark:bg-card">

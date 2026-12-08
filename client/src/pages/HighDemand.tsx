@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 import { trpc } from "@/lib/trpc";
 import { PageInfoButton, PageInfoPanel, PageInfoSection } from "@/components/PageInfo";
 import { Factory, Download, TrendingUp, TrendingDown, Minus } from "lucide-react";
+import { PageHeader } from "@/components/PageHeader";
 
 const UFS = [
   "AC","AL","AM","AP","BA","CE","DF","ES","GO","MA","MG","MS","MT","PA","PB","PE","PI","PR","RJ","RN","RO","RR","RS","SC","SE","SP","TO",
@@ -120,7 +121,7 @@ export default function HighDemand() {
 
   return (
     <div className="p-6 space-y-4 max-w-[1400px]">
-      <div className="flex items-center justify-between flex-wrap gap-2">
+      <PageHeader>
         <h1 className="text-2xl font-bold flex items-center gap-2">
           <Factory className="h-6 w-6" />
           Alta demanda · Prioridade de produção
@@ -133,7 +134,7 @@ export default function HighDemand() {
             {data.prevMonth && ` (vs ${fmtYM(data.prevMonth)})`} · média móvel 3M
           </span>
         )}
-      </div>
+      </PageHeader>
 
       {/* Filtros */}
       <div className="flex items-center gap-2 flex-wrap bg-card border rounded-md px-3 py-2">

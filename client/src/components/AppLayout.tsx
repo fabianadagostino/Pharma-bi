@@ -1,6 +1,7 @@
 import { Link, useLocation } from "wouter";
 import { trpc } from "@/lib/trpc";
 import OnboardingModal from "./OnboardingModal";
+import { PageHeaderSlotContext } from "./PageHeader";
 import {
   LayoutDashboard,
   Map,
@@ -43,6 +44,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const { theme, setTheme } = useTheme();
   const user = meQuery.data;
   const [showOnboarding, setShowOnboarding] = useState(false);
+  const [headerSlot, setHeaderSlot] = useState<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (user && user.onboardingCompleted === false) {
@@ -167,6 +169,12 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           </button>
           <span className="ml-3 font-semibold">Pharma BI AI</span>
         </header>
+        {/* Barra do cabeçalho da página (PageHeader): mesma altura (h-14) e linha da área da logo;
+            fica fora do <main>, então não rola. Some quando a página não usa PageHeader (ex.: Mapa). */}
+        <div
+          ref={setHeaderSlot}
+          className="h-14 shrink-0 border-b bg-white dark:bg-card flex items-center px-6 empty:hidden"
+        />
         {/* Email opt-in nudge */}
         {user?.emailOptOut === true && (
           <div className="bg-blue-50 dark:bg-blue-950/30 border-b border-blue-200 dark:border-blue-800 px-4 py-2 text-xs text-blue-800 dark:text-blue-200 flex items-center justify-between gap-3">
@@ -182,7 +190,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             </a>
           </div>
         )}
-        <main className="flex-1 overflow-auto">{children}</main>
+        <main className="flex-1 overflow-auto">
+          <PageHeaderSlotContext.Provider value={headerSlot}>{children}</PageHeaderSlotContext.Provider>
+        </main>
       </div>
 
       {showOnboarding && (

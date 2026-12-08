@@ -3,6 +3,7 @@ import { Pill, Search, ChevronLeft, ChevronRight, Shield, X, TrendingUp, Map } f
 import { Link } from "wouter";
 import { trpc } from "@/lib/trpc";
 import { PageInfoButton, PageInfoPanel, PageInfoSection } from "@/components/PageInfo";
+import { PageHeader } from "@/components/PageHeader";
 
 const CATEGORY_LABELS: Record<string, string> = {
   generic: "Genérico",
@@ -85,12 +86,14 @@ export default function Medications() {
 
   return (
     <div className="p-6">
-      <h1 className="text-2xl font-bold mb-6 flex items-center gap-2">
-        <Pill className="h-6 w-6" />
-        Medicamentos
-        <PageInfoButton open={showInfo} onToggle={() => setShowInfo(v => !v)} label="Como a página funciona" />
-      </h1>
-      {showInfo && <MedicationsInfo onClose={closeInfo} />}
+      <PageHeader>
+        <h1 className="text-2xl font-bold flex items-center gap-2">
+          <Pill className="h-6 w-6" />
+          Medicamentos
+          <PageInfoButton open={showInfo} onToggle={() => setShowInfo(v => !v)} label="Como a página funciona" />
+        </h1>
+        {showInfo && <MedicationsInfo onClose={closeInfo} />}
+      </PageHeader>
 
       {/* Barra de busca e filtros */}
       <div className="flex flex-col sm:flex-row gap-3 mb-4">

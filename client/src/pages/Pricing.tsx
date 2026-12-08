@@ -6,8 +6,9 @@ import { abrevFabricante } from "@/lib/fabricante";
 import { PageInfoButton, PageInfoPanel, PageInfoSection } from "@/components/PageInfo";
 import {
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell,
-  PieChart, Pie, Legend, AreaChart, Area,
+  PieChart, Pie, AreaChart, Area,
 } from "recharts";
+import { PageHeader } from "@/components/PageHeader";
 
 function fmt(n: number, decimals = 2) {
   return n.toLocaleString("pt-BR", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
@@ -293,7 +294,7 @@ export default function Pricing() {
   return (
     <div className="p-6 max-w-6xl space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between flex-wrap gap-3">
+      <PageHeader>
         <h1 className="text-2xl font-bold flex items-center gap-2">
           <BarChart2 className="h-6 w-6 text-blue-600" />
           Inteligência de Preços
@@ -320,7 +321,7 @@ export default function Pricing() {
             </button>
           </div>
         )}
-      </div>
+      </PageHeader>
 
       {/* Busca com autocomplete */}
       <div className="relative max-w-sm">
@@ -330,6 +331,17 @@ export default function Pricing() {
           onChange={(e) => handleSearch(e.target.value)}
           onFocus={() => setShowSuggestions(true)}
           onBlur={() => setTimeout(() => setShowSuggestions(false), 150)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") { setShowSuggestions(false); return; }
+            if (e.key !== "Enter") return;
+            // Enter: busca o que foi digitado na hora e fecha as sugestões.
+            e.preventDefault();
+            if (debounceTimer) clearTimeout(debounceTimer);
+            const term = search.trim();
+            if (term !== debouncedSearch) setPresentationKey(undefined);
+            setDebouncedSearch(term);
+            setShowSuggestions(false);
+          }}
           placeholder="Buscar por princípio ativo (ex.: sertralina)"
           className="w-full pl-9 pr-8 py-2 text-sm rounded-md border bg-background focus:outline-none focus:ring-2 focus:ring-ring"
         />
@@ -509,7 +521,6 @@ export default function Pricing() {
                         ))}
                       </Pie>
                       <Tooltip formatter={(v) => [fmtK(Number(v)) + " un.", "Volume"]} />
-                      <Legend iconSize={10} wrapperStyle={{ fontSize: 11 }} />
                     </PieChart>
                   </ResponsiveContainer>
                   <div className="space-y-1 text-xs">

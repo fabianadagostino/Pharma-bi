@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Shield, RefreshCw, Database, Users, Bell, Mail, AlertTriangle, Check, ChevronDown } from "lucide-react";
 import { trpc } from "@/lib/trpc";
+import { PageHeader } from "@/components/PageHeader";
 
 function StatCard({ label, value, sub }: { label: string; value: string | number; sub?: string }) {
   return (
@@ -57,10 +58,12 @@ export default function Admin() {
 
   return (
     <div className="p-6 max-w-5xl space-y-6">
-      <h1 className="text-2xl font-bold flex items-center gap-2">
-        <Shield className="h-6 w-6 text-amber-600" />
-        Painel Admin
-      </h1>
+      <PageHeader>
+        <h1 className="text-2xl font-bold flex items-center gap-2">
+          <Shield className="h-6 w-6 text-amber-600" />
+          Painel Admin
+        </h1>
+      </PageHeader>
 
       {/* KPIs */}
       {stats && (

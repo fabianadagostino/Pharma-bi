@@ -2,17 +2,13 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "wouter";
 import { Search, Scale, MapPin, X, ArrowRight, ArrowDown, ArrowUp, Info, TrendingUp } from "lucide-react";
 import {
-  BarChart,
-  Bar,
   XAxis,
   YAxis,
   CartesianGrid,
   Tooltip,
   ResponsiveContainer,
-  Cell,
   AreaChart,
   Area,
-  ReferenceLine,
 } from "recharts";
 import { trpc } from "@/lib/trpc";
 import { PageInfoButton, PageInfoPanel } from "@/components/PageInfo";
@@ -24,6 +20,8 @@ import {
   formatRatePerThousand,
   formatRelativeIndex,
 } from "@shared/marketMetrics";
+import { PageHeader } from "@/components/PageHeader";
+import { HBarList } from "@/components/HBarList";
 
 const UF_OPTIONS = [
   "AC", "AL", "AM", "AP", "BA", "CE", "DF", "ES", "GO", "MA", "MG", "MS", "MT",
@@ -259,7 +257,7 @@ export default function RelativeMarket() {
       .sort((a, b) => (a.peerIndex ?? 0) - (b.peerIndex ?? 0))
       .slice(0, 15);
     return lowest.map((m) => ({
-      name: `${m.name.length > 18 ? `${m.name.slice(0, 16)}…` : m.name} (${m.state})`,
+      name: `${m.name} (${m.state})`,
       peerIndex: Math.round(m.peerIndex!),
       rate: Number((m.ratePerThousand ?? 0).toFixed(2)),
       index: m.index != null ? Math.round(m.index) : null,
@@ -286,11 +284,13 @@ export default function RelativeMarket() {
   return (
     <div className="p-4 md:p-6 max-w-7xl mx-auto space-y-6">
       <header className="space-y-1">
-        <h1 className="text-2xl font-bold flex items-center gap-2 text-foreground">
-          <Scale className="h-6 w-6 text-primary" />
-          Mercado relativo
-          <PageInfoButton open={showInfo} onToggle={() => setShowInfo(v => !v)} label="Como funcionam os índices" />
-        </h1>
+        <PageHeader>
+          <h1 className="text-2xl font-bold flex items-center gap-2 text-foreground">
+            <Scale className="h-6 w-6 text-primary" />
+            Mercado relativo
+            <PageInfoButton open={showInfo} onToggle={() => setShowInfo(v => !v)} label="Como funcionam os índices" />
+          </h1>
+        </PageHeader>
         <p className="text-sm text-muted-foreground max-w-3xl">
           Penetração do SNGPC por habitante e comparação com a média do país/UF e com municípios de perfil
           semelhante.
@@ -449,53 +449,23 @@ export default function RelativeMarket() {
                 15 municípios com menor índice vs pares (&lt;100 = abaixo da mediana do grupo). No topo, quem
                 mais fica para trás em relação a cidades similares.
               </p>
-              <div className="h-72">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={chartData} layout="vertical" margin={{ left: 8, right: 16 }}>
-                    <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
-                    <XAxis type="number" domain={[0, "auto"]} />
-                    <YAxis type="category" dataKey="name" width={140} tick={{ fontSize: 11 }} />
-                    <Tooltip
-                      content={({ active, payload }) => {
-                        if (!active || !payload?.[0]?.payload) return null;
-                        const p = payload[0].payload as typeof chartData[number];
-                        return (
-                          <div className="rounded-md border bg-popover px-2.5 py-2 text-xs shadow-md">
-                            <p className="font-medium text-foreground">{p.name}</p>
-                            <p className="tabular-nums mt-1 font-medium">
-                              Índice pares: {formatRelativeIndex(p.peerIndex)}
-                            </p>
-                            <p className="tabular-nums text-muted-foreground">
-                              Taxa: {formatRatePerThousand(p.rate)} un. / mil hab.
-                            </p>
-                            <p className="tabular-nums text-muted-foreground">
-                              Índice {referenceLabel}: {formatRelativeIndex(p.index)}
-                            </p>
-                            {p.peerClusterLabel && (
-                              <p className="text-muted-foreground text-[10px] mt-1">{p.peerClusterLabel}</p>
-                            )}
-                            <p className="tabular-nums text-muted-foreground">
-                              {p.units.toLocaleString("pt-BR")} un. no período
-                            </p>
-                          </div>
-                        );
-                      }}
-                    />
-                    <Bar dataKey="peerIndex" radius={[0, 4, 4, 0]}>
-                      {chartData.map((entry) => (
-                        <Cell
-                          key={entry.name}
-                          fill={
-                            entry.peerIndex < 100
-                              ? "hsl(152, 45%, 38%)"
-                              : "hsl(210, 55%, 45%)"
-                          }
-                        />
-                      ))}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
+              <HBarList
+                formatValue={(n) => formatRelativeIndex(n)}
+                data={chartData.map((p) => ({
+                  label: p.name,
+                  value: p.peerIndex,
+                  sub: `· ${formatRatePerThousand(p.rate)} un./mil hab.`,
+                  color: p.peerIndex < 100 ? "hsl(152, 45%, 38%)" : "hsl(210, 55%, 45%)",
+                  fullLabel: [
+                    p.name,
+                    `Índice pares: ${formatRelativeIndex(p.peerIndex)}`,
+                    `Taxa: ${formatRatePerThousand(p.rate)} un. / mil hab.`,
+                    `Índice ${referenceLabel}: ${formatRelativeIndex(p.index)}`,
+                    p.peerClusterLabel ?? "",
+                    `${p.units.toLocaleString("pt-BR")} un. no período`,
+                  ].filter(Boolean).join("\n"),
+                }))}
+              />
             </div>
           )}
 
@@ -663,7 +633,7 @@ export default function RelativeMarket() {
             </div>
             <div className="overflow-x-auto max-h-[28rem]">
               <table className="w-full text-sm">
-                <thead className="bg-muted/50 sticky top-0 z-10">
+                <thead className="bg-muted sticky top-0 z-10 shadow-[inset_0_-1px_0_hsl(var(--border))]">
                   <tr className="text-left text-xs text-muted-foreground">
                     <th className="px-3 py-2 font-medium">Município</th>
                     <th className="px-3 py-2 font-medium">UF</th>

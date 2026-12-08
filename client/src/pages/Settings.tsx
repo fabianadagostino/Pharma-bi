@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Settings as SettingsIcon, User, Bell, Shield, Check, Lock } from "lucide-react";
 import { trpc } from "@/lib/trpc";
+import { PageHeader } from "@/components/PageHeader";
 
 function PlanBadge({ plan }: { plan: string }) {
   const colors: Record<string, string> = {
@@ -59,10 +60,12 @@ export default function Settings() {
 
   return (
     <div className="p-6 max-w-2xl space-y-6">
-      <h1 className="text-2xl font-bold flex items-center gap-2">
-        <SettingsIcon className="h-6 w-6" />
-        Configurações
-      </h1>
+      <PageHeader>
+        <h1 className="text-2xl font-bold flex items-center gap-2">
+          <SettingsIcon className="h-6 w-6" />
+          Configurações
+        </h1>
+      </PageHeader>
 
       {/* Perfil */}
       <section className="bg-card border rounded-lg p-5 space-y-4">
