@@ -34,13 +34,21 @@ function tokenMatches(token: string) {
     return doseMatch;
   }
 
+  // O token já vem sem acento; o banco tem acento ("SÓDICO", "CAFEÍNA").
+  // Tira o acento da coluna também, senão "cafeina" não acha "CAFEÍNA".
   const pattern = `%${escapeIlike(token)}%`;
   return or(
-    ilike(medications.name, pattern),
-    ilike(medications.activeIngredient, pattern),
-    ilike(medications.presentation, pattern),
-    ilike(medications.manufacturer, pattern),
+    sql`${unaccent(medications.name)} ILIKE ${pattern}`,
+    sql`${unaccent(medications.activeIngredient)} ILIKE ${pattern}`,
+    sql`${unaccent(medications.presentation)} ILIKE ${pattern}`,
+    sql`${unaccent(medications.manufacturer)} ILIKE ${pattern}`,
   );
+}
+
+/** Remove acentos de uma coluna no Postgres (sem depender da extensão unaccent). */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function unaccent(column: any) {
+  return sql`translate(${column}, 'ÁÀÂÃÄáàâãäÉÈÊËéèêëÍÌÎÏíìîïÓÒÔÕÖóòôõöÚÙÛÜúùûüÇçÑñ', 'AAAAAaaaaaEEEEeeeeIIIIiiiiOOOOOoooooUUUUuuuuCcNn')`;
 }
 
 export function medicationSearchWhere(search: string | undefined) {

@@ -4,16 +4,23 @@ import { authenticatedProcedure, router } from "../_core/trpc";
 import { medications, sngpcData } from "../../drizzle-pg/schema";
 import { getPgDb } from "../db-pg";
 import { getSngpcMonths } from "../sngpcMonths";
-import { medicationSearchWhere } from "../medicationSearch";
+import { medicationSearchWhere, unaccent } from "../medicationSearch";
 import { presentationGroup } from "@shared/presentationGroup";
 import { getIngredientDispersion } from "../presentationDispersion";
+
+/** Remove acentos (mesmo mapeamento do unaccent() do Postgres usado nas consultas). */
+export function stripAccents(t: string): string {
+  return t.normalize("NFD").replace(/\p{M}/gu, "");
+}
 
 /**
  * Regex (Postgres, case-insensitive com ~*) que casa o termo como PALAVRA INTEIRA.
  * Evita que "CITALOPRAM" pegue "ESCITALOPRAM" ou "OFLOXACINO" pegue "CIPROFLOXACINO".
  */
 export function wordRegex(term: string): string {
-  const escaped = term.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // Sem acento: a coluna também é comparada sem acento (unaccent), pois a CMED
+  // escreve o mesmo princípio ativo com e sem acento ("ÁCIDO" / "ACIDO").
+  const escaped = stripAccents(term).trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return `(^|[^A-Za-zÀ-ÿ0-9])${escaped}($|[^A-Za-zÀ-ÿ0-9])`;
 }
 
@@ -42,7 +49,7 @@ async function findPivot(db: ReturnType<typeof getPgDb>, search: string) {
     .from(medications)
     .where(searchWhere)
     .orderBy(
-      sql`CASE WHEN upper(${medications.activeIngredient}) = upper(${search.trim()}) THEN 0 ELSE 1 END`,
+      sql`CASE WHEN upper(${unaccent(medications.activeIngredient)}) = upper(${unaccent(sql`${search.trim()}`)}) THEN 0 ELSE 1 END`,
       sql`CASE WHEN ${medications.activeIngredient} LIKE '%;%' THEN 1 ELSE 0 END`,
       medications.name,
     )
@@ -93,7 +100,7 @@ export const pricingRouter = router({
         .from(medications)
         .where(
           and(
-            sql`${medications.activeIngredient} ~* ${pattern}`,
+            sql`${unaccent(medications.activeIngredient)} ~* ${pattern}`,
             isNotNull(medications.cmedPmc),
             input.dose
               ? ilike(medications.presentation, `%${input.dose}%`)
@@ -176,14 +183,17 @@ export const pricingRouter = router({
       const dispersion = maxPmc > 0 ? ((maxPmc - minPmc) / minPmc) * 100 : 0;
 
       // Volume SNGPC para identificar market share
+      // Volume SNGPC do último mês COMPLETO (o mais recente da fonte costuma ser parcial).
       const token = primaryIngredientToken(pivot.activeIngredient);
-      const [sngpc] = await db
-        .select({
-          totalUnits: sum(sngpcData.totalUnits),
-          latestMonth: sql<string>`max("yearMonth")`,
-        })
-        .from(sngpcData)
-        .where(sql`${sngpcData.activeIngredient} ~* ${wordRegex(token)}`);
+      const { full: fullMonths } = await getSngpcMonths(db);
+      const refMonth = fullMonths[0] ?? null;
+      const [sngpcRow] = refMonth
+        ? await db
+            .select({ totalUnits: sum(sngpcData.totalUnits) })
+            .from(sngpcData)
+            .where(sql`${unaccent(sngpcData.activeIngredient)} ~* ${wordRegex(token)} AND ${sngpcData.yearMonth} = ${refMonth}`)
+        : [];
+      const sngpc = { totalUnits: sngpcRow?.totalUnits ?? null, latestMonth: refMonth };
 
       return {
         found: true as const,
@@ -251,7 +261,7 @@ export const pricingRouter = router({
       const token = primaryIngredientToken(med.activeIngredient);
       const pattern = wordRegex(token);
 
-      const filters = [sql`${sngpcData.activeIngredient} ~* ${pattern}`];
+      const filters = [sql`${unaccent(sngpcData.activeIngredient)} ~* ${pattern}`];
       if (input.yearMonth) filters.push(eq(sngpcData.yearMonth, input.yearMonth));
       if (input.state) filters.push(eq(sngpcData.state, input.state));
 
@@ -284,53 +294,39 @@ export const pricingRouter = router({
   /**
    * Ranking de fabricantes por volume SNGPC de um princípio ativo.
    */
-  manufacturerShare: authenticatedProcedure
-    .input(
-      z.object({
-        search: z.string().min(2),
-        yearMonth: z.string().regex(/^\d{6}$/).optional(),
-      }),
-    )
+  /**
+   * Portfólio por fabricante (CMED): quantas apresentações com preço cada fabricante tem
+   * registradas para o princípio ativo. NÃO é venda: o SNGPC não informa fabricante.
+   * (Substitui o antigo "share de volume SNGPC por fabricante", que cruzava cada venda
+   * com cada produto da CMED e inventava volume por fabricante.)
+   */
+  manufacturerPortfolio: authenticatedProcedure
+    .input(z.object({ search: z.string().min(2) }))
     .query(async ({ input }) => {
       const db = getPgDb();
       const med = await findPivot(db, input.search);
+      if (!med) return { found: false as const, totalPresentations: 0, items: [] };
 
-      if (!med) return { found: false as const, shares: [] };
-
-      const token = primaryIngredientToken(med.activeIngredient);
-      const filters = [sql`${sngpcData.activeIngredient} ~* ${wordRegex(token)}`];
-      if (input.yearMonth) filters.push(eq(sngpcData.yearMonth, input.yearMonth));
-
-      // Volume SNGPC por fabricante (via JOIN com medications)
+      // Mesmo conjunto de produtos da página (princípio ativo como palavra inteira, sem acento).
       const rows = await db.execute(sql`
-        SELECT
-          m.manufacturer,
-          SUM(s."totalUnits")::bigint AS units,
-          COUNT(DISTINCT s."cityIbge") AS cities
-        FROM "sngpcData" s
-        JOIN medications m
-          ON m."activeIngredient" ~* ${wordRegex(token)}
-          AND s."activeIngredient" ~* ${wordRegex(token)}
-        WHERE s."activeIngredient" ~* ${wordRegex(token)}
-          ${input.yearMonth ? sql`AND s."yearMonth" = ${input.yearMonth}` : sql``}
-        GROUP BY m.manufacturer
-        ORDER BY units DESC
-        LIMIT 20
+        SELECT manufacturer, count(*)::int AS presentations
+        FROM medications
+        WHERE ${unaccent(medications.activeIngredient)} ~* ${wordRegex(med.activeIngredient)}
+          AND "cmedPmc" IS NOT NULL AND "cmedPmc" > 0
+        GROUP BY manufacturer
+        ORDER BY presentations DESC, manufacturer
       `);
-
-      const shares = (rows.rows as Array<{ manufacturer: string; units: string; cities: string }>);
-      const totalUnits = shares.reduce((s, r) => s + Number(r.units), 0);
-
+      const all = rows.rows as Array<{ manufacturer: string; presentations: number }>;
+      const totalPresentations = all.reduce((a, r) => a + r.presentations, 0);
       return {
         found: true as const,
-        medicationName: med.name,
         activeIngredient: med.activeIngredient,
-        totalUnits,
-        shares: shares.map((r) => ({
+        totalPresentations,
+        manufacturerCount: all.length,
+        items: all.map((r) => ({
           manufacturer: r.manufacturer,
-          units: Number(r.units),
-          cities: Number(r.cities),
-          sharePct: totalUnits > 0 ? Math.round((Number(r.units) / totalUnits) * 1000) / 10 : 0,
+          presentations: r.presentations,
+          sharePct: totalPresentations > 0 ? Math.round((r.presentations / totalPresentations) * 1000) / 10 : 0,
         })),
       };
     }),
@@ -404,6 +400,11 @@ export const pricingRouter = router({
 
       const token = primaryIngredientToken(med.activeIngredient);
 
+      // Só meses completos (últimos 3) — o mais recente da fonte costuma ser parcial.
+      const { full: fullMonths } = await getSngpcMonths(db);
+      const reportMonths = fullMonths.slice(0, 3);
+      if (!reportMonths.length) return { found: false as const };
+
       const [priceRows, sngpcTrend, stateRows, fabRows] = await Promise.all([
         // Preços CMED
         db.execute(sql`
@@ -415,19 +416,15 @@ export const pricingRouter = router({
             AVG("cmedPmc"::numeric) AS avg_pmc,
             ROUND(((MAX("cmedPmc"::numeric) - MIN("cmedPmc"::numeric)) / NULLIF(MIN("cmedPmc"::numeric), 0)) * 100, 1) AS dispersion_pct
           FROM medications
-          WHERE "activeIngredient" ~* ${wordRegex(med.activeIngredient)}
+          WHERE ${unaccent(sql.raw('"activeIngredient"'))} ~* ${wordRegex(med.activeIngredient)}
             AND "cmedPmc" IS NOT NULL AND "cmedPmc" > 0
         `),
         // Volume SNGPC últimos 3 meses
         db.execute(sql`
           SELECT "yearMonth", SUM("totalUnits")::bigint AS units
           FROM "sngpcData"
-          WHERE "activeIngredient" ~* ${wordRegex(token)}
-            AND "yearMonth" >= (
-              SELECT "yearMonth" FROM (
-                SELECT DISTINCT "yearMonth" FROM "sngpcData" ORDER BY "yearMonth" DESC LIMIT 3
-              ) sub ORDER BY "yearMonth" ASC LIMIT 1
-            )
+          WHERE ${unaccent(sql.raw('"activeIngredient"'))} ~* ${wordRegex(token)}
+            AND "yearMonth" IN ${reportMonths}
           GROUP BY "yearMonth"
           ORDER BY "yearMonth" ASC
         `),
@@ -435,17 +432,18 @@ export const pricingRouter = router({
         db.execute(sql`
           SELECT state, SUM("totalUnits")::bigint AS units
           FROM "sngpcData"
-          WHERE "activeIngredient" ~* ${wordRegex(token)}
-            AND "yearMonth" = (SELECT MAX("yearMonth") FROM "sngpcData" WHERE "activeIngredient" ~* ${wordRegex(token)})
+          WHERE ${unaccent(sql.raw('"activeIngredient"'))} ~* ${wordRegex(token)}
+            AND "yearMonth" = ${reportMonths[0]}
           GROUP BY state ORDER BY units DESC LIMIT 5
         `),
-        // Top 5 fabricantes por volume SNGPC
+        // Top 5 fabricantes por portfólio CMED (nº de apresentações). O SNGPC não informa
+        // fabricante, então não existe "volume por fabricante".
         db.execute(sql`
-          SELECT m.manufacturer, SUM(s."totalUnits")::bigint AS units
-          FROM "sngpcData" s
-          JOIN medications m ON m."activeIngredient" ~* ${wordRegex(token)}
-          WHERE s."activeIngredient" ~* ${wordRegex(token)}
-          GROUP BY m.manufacturer ORDER BY units DESC LIMIT 5
+          SELECT manufacturer, count(*)::int AS units
+          FROM medications
+          WHERE ${unaccent(medications.activeIngredient)} ~* ${wordRegex(med.activeIngredient)}
+            AND "cmedPmc" IS NOT NULL AND "cmedPmc" > 0
+          GROUP BY manufacturer ORDER BY units DESC, manufacturer LIMIT 5
         `),
       ]);
 
@@ -508,27 +506,27 @@ export const pricingRouter = router({
 
       const token = primaryIngredientToken(med.activeIngredient);
 
+      // Só meses completos: compara o último mês completo com o completo anterior.
+      const { full: fullMonths } = await getSngpcMonths(db);
+      const curMonth = input.yearMonth ?? fullMonths[0];
+      const prevMonth = fullMonths.find((m) => curMonth != null && m < curMonth) ?? null;
+      if (!curMonth) return { found: false as const, states: [] };
+
       const rows = await db.execute(sql`
         WITH latest AS (
-          SELECT COALESCE(${input.yearMonth ?? null}, MAX("yearMonth")) AS ym
-          FROM "sngpcData"
-          WHERE "activeIngredient" ~* ${wordRegex(token)}
+          SELECT ${curMonth}::text AS ym
         ),
         cur AS (
           SELECT state, SUM("totalUnits")::bigint AS units
           FROM "sngpcData", latest
-          WHERE "activeIngredient" ~* ${wordRegex(token)} AND "yearMonth" = ym
+          WHERE ${unaccent(sql.raw('"activeIngredient"'))} ~* ${wordRegex(token)} AND "yearMonth" = ym
           GROUP BY state
         ),
         prev AS (
           SELECT state, SUM("totalUnits")::bigint AS prev_units
           FROM "sngpcData", latest
-          WHERE "activeIngredient" ~* ${wordRegex(token)}
-            AND "yearMonth" = (
-              SELECT MAX("yearMonth") FROM "sngpcData"
-              WHERE "yearMonth" < ym
-                AND "activeIngredient" ~* ${wordRegex(token)}
-            )
+          WHERE ${unaccent(sql.raw('"activeIngredient"'))} ~* ${wordRegex(token)}
+            AND "yearMonth" = ${prevMonth}
           GROUP BY state
         )
         SELECT
@@ -546,6 +544,7 @@ export const pricingRouter = router({
       return {
         found: true as const,
         activeIngredient: med.activeIngredient,
+        yearMonth: curMonth,
         states: (rows.rows as StateRow[]).map((r) => ({
           state: r.state,
           units: Number(r.units),
@@ -573,14 +572,16 @@ export const pricingRouter = router({
       if (!med) return { found: false as const, trend: [] };
 
       const token = primaryIngredientToken(med.activeIngredient);
-      const filters = [sql`${sngpcData.activeIngredient} ~* ${wordRegex(token)}`];
-      if (input.state) filters.push(eq(sngpcData.state, input.state));
+      // Só meses completos: os parciais aparecem como queda falsa no fim do gráfico.
+      const { full: fullMonths } = await getSngpcMonths(db);
+      if (!fullMonths.length) return { found: false as const, trend: [] };
 
       const rows = await db.execute(sql`
         SELECT "yearMonth", SUM("totalUnits")::bigint AS units
         FROM "sngpcData"
-        WHERE "activeIngredient" ~* ${wordRegex(token)}
+        WHERE ${unaccent(sql.raw('"activeIngredient"'))} ~* ${wordRegex(token)}
           ${input.state ? sql`AND state = ${input.state}` : sql``}
+          AND "yearMonth" IN ${fullMonths}
         GROUP BY "yearMonth"
         ORDER BY "yearMonth" ASC
       `);

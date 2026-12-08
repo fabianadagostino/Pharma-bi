@@ -54,14 +54,16 @@ export async function getIngredientDispersion(
   // Mesmo critério do wordRegex() da página: o nome como palavra inteira
   // ("CITALOPRAM" não pega "ESCITALOPRAM").
   const esc = (t: string) => t.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const matchers = names.map((n) => new RegExp(`(^|[^A-Za-zÀ-ÿ0-9])${esc(n)}($|[^A-Za-zÀ-ÿ0-9])`, "i"));
+  // Sem acento dos dois lados ("ÁCIDO ACETILSALICÍLICO" = "ACIDO ACETILSALICILICO"), como na página.
+  const plain = names.map((n) => n.normalize("NFD").replace(/\p{M}/gu, ""));
+  const matchers = plain.map((n) => new RegExp(`(^|[^A-Za-zÀ-ÿ0-9])${esc(n)}($|[^A-Za-zÀ-ÿ0-9])`, "i"));
   const out = new Map<string, IngredientDispersion>();
 
   names.forEach((name, i) => {
     // Mesmo conjunto da página: todos os princípios ativos que contêm este nome.
     const groups = new Map<string, { label: string; manufacturers: Set<string>; prices: number[] }>();
     names.forEach((other, j) => {
-      if (!matchers[i]!.test(other)) return;
+      if (!matchers[i]!.test(plain[j]!)) return;
       for (const p of byIng.get(names[j]!)!) {
         const g = groups.get(p.key) ?? { label: p.label, manufacturers: new Set<string>(), prices: [] };
         g.manufacturers.add(p.manufacturer);

@@ -3,6 +3,7 @@ import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { authenticatedProcedure, adminProcedure, router } from "../_core/trpc";
 import { alerts, municipalities, sngpcData } from "../../drizzle-pg/schema";
 import { getPgDb } from "../db-pg";
+import { getSngpcMonths } from "../sngpcMonths";
 import { sendEmail, buildAlertDigestHtml } from "../email";
 
 /** Gera alertas demand_spike / demand_drop a partir do SNGPC em tempo real. */
@@ -36,8 +37,9 @@ async function generateSngpcAlerts(db: ReturnType<typeof getPgDb>, yearMonth: st
       GROUP BY "cityIbge", state, "activeIngredient"
     ),
     ref_data AS (
+      -- Média MENSAL: mês sem venda na cidade (sem linha) conta como 0.
       SELECT "cityIbge", "activeIngredient",
-             avg("totalUnits") AS avg_units,
+             sum("totalUnits")::numeric / ${prevMonths.length} AS avg_units,
              count(distinct "yearMonth") AS months_count
       FROM "sngpcData"
       WHERE "yearMonth" IN (${prevMonthsIn})
@@ -261,10 +263,8 @@ export const alertsRouter = router({
       // Verificar se temos alertas; se não, tentar gerar sob demanda
       const countCheck = await db.select({ cnt: sql<number>`count(*)::int` }).from(alerts);
       if ((countCheck[0]?.cnt ?? 0) === 0) {
-        const latestMonthRow = await db
-          .select({ ym: sql<string>`max("yearMonth")` })
-          .from(sngpcData);
-        const latestMonth = latestMonthRow[0]?.ym;
+        // Último mês COMPLETO (o mais recente da fonte costuma ser parcial e geraria quedas falsas).
+        const latestMonth = (await getSngpcMonths(db)).full[0];
         if (latestMonth) {
           await db.execute(sql`
             DELETE FROM alerts
@@ -438,10 +438,8 @@ export const alertsRouter = router({
   /** Regera alertas SNGPC (admin ou autorun). */
   regenerate: adminProcedure.mutation(async () => {
     const db = getPgDb();
-    const latestMonthRow = await db
-      .select({ ym: sql<string>`max("yearMonth")` })
-      .from(sngpcData);
-    const latestMonth = latestMonthRow[0]?.ym;
+    // Último mês COMPLETO (o mais recente da fonte costuma ser parcial e geraria quedas falsas).
+    const latestMonth = (await getSngpcMonths(db)).full[0];
     if (!latestMonth) return { ok: false, message: "Sem dados SNGPC." };
 
     await db.execute(sql`

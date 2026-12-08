@@ -126,10 +126,11 @@ function PricingInfo({ onClose }: { onClose: () => void }) {
           faixa de PMC de cada fabricante.
         </p>
       </PageInfoSection>
-      <PageInfoSection title="Share de volume SNGPC">
+      <PageInfoSection title="Portfólio por fabricante (CMED)">
         <p>
-          Participação de cada fabricante nas unidades vendidas no SNGPC. Mede a venda de produtos controlados e
-          antibióticos. Não inclui outros canais (hospital, governo).
+          Quantas apresentações cada fabricante tem registradas na tabela CMED para o princípio ativo.
+          Mede o tamanho do portfólio, {b("não a venda")}: o SNGPC informa só princípio ativo, cidade e
+          unidades, sem fabricante. Por isso não existe participação de venda por fabricante nesta base.
         </p>
       </PageInfoSection>
       <PageInfoSection title="Volume por estado e tendência">
@@ -193,10 +194,21 @@ export default function Pricing() {
       ? "todas as apresentações (não comparável)"
       : pricing.presentations.find((p) => p.key === pricing.selectedPresentation)?.label ?? "";
 
-  const { data: mktShare } = trpc.pricing.manufacturerShare.useQuery(
+  const { data: portfolio } = trpc.pricing.manufacturerPortfolio.useQuery(
     { search: debouncedSearch },
     { enabled: debouncedSearch.length >= 2 },
   );
+  // Até 7 fabricantes + "Outros", para as fatias somarem 100%.
+  const portfolioSlices = (() => {
+    if (!portfolio?.found) return [];
+    const top = portfolio.items.slice(0, 7).map((i) => ({ name: i.manufacturer, value: i.presentations, pct: i.sharePct }));
+    const rest = portfolio.items.slice(7);
+    if (rest.length) {
+      const value = rest.reduce((a, i) => a + i.presentations, 0);
+      top.push({ name: `Outros (${rest.length} fabricantes)`, value, pct: Math.round((value / portfolio.totalPresentations) * 1000) / 10 });
+    }
+    return top;
+  })();
 
   const { data: trend } = trpc.pricing.moleculeTrend.useQuery(
     { search: debouncedSearch },
@@ -247,8 +259,8 @@ export default function Pricing() {
         `─── TOP ESTADOS ───`,
         r.states.map((s) => `  ${s.state}: ${fmtN(s.units)} un.`).join("\n"),
         ``,
-        `─── TOP FABRICANTES (volume SNGPC) ───`,
-        r.manufacturers.map((m) => `  ${m.manufacturer}: ${fmtN(m.units)} un.`).join("\n"),
+        `─── PORTFÓLIO POR FABRICANTE (CMED, nº de apresentações; não é venda) ───`,
+        r.manufacturers.map((m) => `  ${m.manufacturer}: ${fmtN(m.units)} apresentações`).join("\n"),
         ``,
         `─────────────────────────────────────`,
         `Fonte: CMED/ANVISA (preços), SNGPC/ANVISA (movimentação controlados)`,
@@ -407,14 +419,21 @@ export default function Pricing() {
               <div className="flex items-center justify-between flex-wrap gap-2">
                 <div>
                   <h2 className="text-lg font-semibold">{pricing.activeIngredient}</h2>
-                  {pricing.summary && (
+                  {pricing.summary && (pricing.summary.productCount > 1 ? (
                     <DispersionBadge pct={pricing.summary.dispersionPct} />
-                  )}
+                  ) : (
+                    <span
+                      className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold bg-muted text-muted-foreground"
+                      title="Só existe um produto nesta apresentação: não há outro teto legal para comparar."
+                    >
+                      sem comparação · 1 produto
+                    </span>
+                  ))}
                 </div>
                 <div className="flex items-center gap-3 flex-wrap">
                   {pricing.summary?.sngpcUnits && (
                     <div className="text-xs text-muted-foreground">
-                      Volume SNGPC: <span className="font-semibold text-foreground">{fmtK(pricing.summary.sngpcUnits)} un.</span>
+                      Venda SNGPC no mês: <span className="font-semibold text-foreground">{fmtK(pricing.summary.sngpcUnits)} un.</span>
                       {pricing.summary.sngpcLatestMonth && (
                         <span className="ml-1 opacity-60">({pricing.summary.sngpcLatestMonth.slice(0,4)}/{pricing.summary.sngpcLatestMonth.slice(4)})</span>
                       )}
@@ -457,20 +476,24 @@ export default function Pricing() {
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   <div className="rounded-md bg-muted/40 p-3">
                     <p className="text-xs text-muted-foreground" title="Cada fabricante tem seu próprio teto legal de venda ao consumidor (PMC), definido pela CMED/Anvisa. A farmácia pode vender abaixo, nunca acima.">Menor teto legal</p>
-                    <p className="text-lg font-bold text-green-600">{fmtPmc(pricing.summary.minPmc)}</p>
+                    {pricing.summary.productCount > 1
+                      ? <p className="text-lg font-bold text-green-600">{fmtPmc(pricing.summary.minPmc)}</p>
+                      : <p className="text-lg font-bold text-muted-foreground" title="Só um produto nesta apresentação: não há menor para comparar.">—</p>}
                   </div>
                   <div className="rounded-md bg-muted/40 p-3">
                     <p className="text-xs text-muted-foreground" title="Cada fabricante tem seu próprio teto legal de venda ao consumidor (PMC), definido pela CMED/Anvisa. A farmácia pode vender abaixo, nunca acima.">Teto legal médio</p>
-                    <p className="text-lg font-bold">{fmtPmc(pricing.summary.avgPmc)}</p>
+                    {pricing.summary.productCount > 1
+                      ? <p className="text-lg font-bold">{fmtPmc(pricing.summary.avgPmc)}</p>
+                      : <p className="text-lg font-bold text-muted-foreground" title="Só um produto nesta apresentação: não há média para calcular.">—</p>}
                   </div>
                   <div className="rounded-md bg-muted/40 p-3">
                     <p className="text-xs text-muted-foreground" title="Cada fabricante tem seu próprio teto legal de venda ao consumidor (PMC), definido pela CMED/Anvisa. A farmácia pode vender abaixo, nunca acima.">Maior teto legal</p>
-                    <p className="text-lg font-bold text-red-600">{fmtPmc(pricing.summary.maxPmc)}</p>
+                    <p className={`text-lg font-bold ${pricing.summary.productCount > 1 ? "text-red-600" : ""}`}>{fmtPmc(pricing.summary.maxPmc)}</p>
                   </div>
                   <div className="rounded-md bg-muted/40 p-3">
                     <p className="text-xs text-muted-foreground">Fabricantes</p>
                     <p className="text-lg font-bold">{pricing.summary.manufacturerCount}</p>
-                    <p className="text-xs text-muted-foreground">{pricing.summary.productCount} apresentações</p>
+                    <p className="text-xs text-muted-foreground">{pricing.summary.productCount} {pricing.summary.productCount === 1 ? "produto" : "produtos"}</p>
                   </div>
                 </div>
               )}
@@ -497,48 +520,48 @@ export default function Pricing() {
               </div>
             )}
 
-            {/* Market share SNGPC por fabricante */}
-            {mktShare?.found && mktShare.shares.length > 0 && (
+            {/* Portfólio CMED por fabricante (não é venda: o SNGPC não informa fabricante) */}
+            {portfolio?.found && portfolioSlices.length > 0 && (
               <div className="rounded-xl border bg-card p-4">
                 <h3 className="text-sm font-semibold mb-1 flex items-center gap-1.5">
                   <PieIcon className="h-4 w-4" />
-                  Share de volume SNGPC por fabricante
+                  Portfólio por fabricante (CMED)
                   <span className="text-xs font-normal text-muted-foreground ml-1">
-                    ({mktShare.totalUnits.toLocaleString("pt-BR")} un. totais)
+                    ({portfolio.totalPresentations.toLocaleString("pt-BR")} apresentações · {portfolio.manufacturerCount} fabricantes)
                   </span>
                 </h3>
                 <p className="text-xs text-muted-foreground mb-3">
-                  Volume agregado SNGPC (canal controlado/antimicrobianos).
+                  Quantas apresentações cada fabricante tem registradas na tabela CMED para este princípio ativo, em
+                  todas as apresentações. <strong className="font-medium text-foreground">Não é venda:</strong> o SNGPC
+                  não informa o fabricante, só o princípio ativo.
                 </p>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
                   <ResponsiveContainer width="100%" height={200}>
                     <PieChart>
                       <Pie
-                        data={mktShare.shares.slice(0, 8).map((s) => ({
-                          name: s.manufacturer.length > 22 ? s.manufacturer.slice(0, 22) + "…" : s.manufacturer,
-                          value: s.units,
-                        }))}
+                        data={portfolioSlices}
                         cx="50%"
                         cy="50%"
                         innerRadius={50}
                         outerRadius={80}
                         paddingAngle={2}
                         dataKey="value"
+                        nameKey="name"
                       >
-                        {mktShare.shares.slice(0, 8).map((_, idx) => (
+                        {portfolioSlices.map((_, idx) => (
                           <Cell key={idx} fill={COLORS[idx % COLORS.length]} />
                         ))}
                       </Pie>
-                      <Tooltip formatter={(v) => [fmtK(Number(v)) + " un.", "Volume"]} />
+                      <Tooltip formatter={(v, n) => [`${Number(v).toLocaleString("pt-BR")} apresentações`, String(n)]} />
                     </PieChart>
                   </ResponsiveContainer>
                   <div className="space-y-1 text-xs">
-                    {mktShare.shares.slice(0, 8).map((s, idx) => (
-                      <div key={s.manufacturer} className="flex items-center gap-2">
+                    {portfolioSlices.map((s, idx) => (
+                      <div key={s.name} className="flex items-center gap-2" title={s.name}>
                         <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: COLORS[idx % COLORS.length] }} />
-                        <span className="flex-1 truncate">{s.manufacturer}</span>
-                        <span className="tabular-nums font-semibold">{s.sharePct.toFixed(1)}%</span>
-                        <span className="tabular-nums text-muted-foreground">{fmtK(s.units)} un.</span>
+                        <span className="flex-1 truncate">{s.name}</span>
+                        <span className="tabular-nums font-semibold">{s.pct.toFixed(1)}%</span>
+                        <span className="tabular-nums text-muted-foreground">{s.value} apres.</span>
                       </div>
                     ))}
                   </div>
@@ -551,7 +574,7 @@ export default function Pricing() {
               <div className="rounded-xl border bg-card overflow-hidden">
                 <div className="px-4 py-3 border-b flex items-center gap-1.5">
                   <h3 className="text-sm font-semibold">Volume SNGPC por estado</h3>
-                  <span className="text-xs text-muted-foreground ml-auto">mês mais recente</span>
+                  <span className="text-xs text-muted-foreground ml-auto">último mês completo{stateBreakdown.yearMonth ? ` (${stateBreakdown.yearMonth.slice(4)}/${stateBreakdown.yearMonth.slice(0, 4)}) vs anterior` : ""}</span>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">

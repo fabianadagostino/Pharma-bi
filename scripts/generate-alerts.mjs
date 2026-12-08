@@ -76,8 +76,11 @@ async function main() {
 
   // Agregar referência (média simples sobre os meses disponíveis)
   const { rows: ref } = await client.query(
+    // Média MENSAL dos meses de referência: mês sem venda na cidade (sem linha no SNGPC)
+    // conta como 0. Antes era a média só dos meses com linha — 91 un. em 1 de 3 meses
+    // virava média 91 (e não ~30), gerando quedas falsas.
     `SELECT "cityIbge", "activeIngredient",
-            avg("totalUnits")::numeric(10,2) AS avg_units,
+            (sum("totalUnits")::numeric / ${refMonths.length})::numeric(10,2) AS avg_units,
             count(DISTINCT "yearMonth")::int AS months_count
      FROM "sngpcData"
      WHERE "yearMonth" = ANY($1)
