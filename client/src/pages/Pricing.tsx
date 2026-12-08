@@ -419,14 +419,14 @@ export default function Pricing() {
               <div className="flex items-center justify-between flex-wrap gap-2">
                 <div>
                   <h2 className="text-lg font-semibold">{pricing.activeIngredient}</h2>
-                  {pricing.summary && (pricing.summary.productCount > 1 ? (
+                  {pricing.summary && (pricing.summary.manufacturerCount > 1 ? (
                     <DispersionBadge pct={pricing.summary.dispersionPct} />
                   ) : (
                     <span
                       className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold bg-muted text-muted-foreground"
-                      title="Só existe um produto nesta apresentação: não há outro teto legal para comparar."
+                      title="Só um fabricante tem esta apresentação: não há outro teto legal para comparar."
                     >
-                      sem comparação · 1 produto
+                      sem comparação · 1 fabricante
                     </span>
                   ))}
                 </div>
@@ -476,19 +476,19 @@ export default function Pricing() {
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   <div className="rounded-md bg-muted/40 p-3">
                     <p className="text-xs text-muted-foreground" title="Cada fabricante tem seu próprio teto legal de venda ao consumidor (PMC), definido pela CMED/Anvisa. A farmácia pode vender abaixo, nunca acima.">Menor teto legal</p>
-                    {pricing.summary.productCount > 1
+                    {pricing.summary.manufacturerCount > 1
                       ? <p className="text-lg font-bold text-green-600">{fmtPmc(pricing.summary.minPmc)}</p>
-                      : <p className="text-lg font-bold text-muted-foreground" title="Só um produto nesta apresentação: não há menor para comparar.">—</p>}
+                      : <p className="text-lg font-bold text-muted-foreground" title="Só um fabricante nesta apresentação: não há menor para comparar.">—</p>}
                   </div>
                   <div className="rounded-md bg-muted/40 p-3">
                     <p className="text-xs text-muted-foreground" title="Cada fabricante tem seu próprio teto legal de venda ao consumidor (PMC), definido pela CMED/Anvisa. A farmácia pode vender abaixo, nunca acima.">Teto legal médio</p>
-                    {pricing.summary.productCount > 1
+                    {pricing.summary.manufacturerCount > 1
                       ? <p className="text-lg font-bold">{fmtPmc(pricing.summary.avgPmc)}</p>
-                      : <p className="text-lg font-bold text-muted-foreground" title="Só um produto nesta apresentação: não há média para calcular.">—</p>}
+                      : <p className="text-lg font-bold text-muted-foreground" title="Só um fabricante nesta apresentação: não há média entre fabricantes.">—</p>}
                   </div>
                   <div className="rounded-md bg-muted/40 p-3">
                     <p className="text-xs text-muted-foreground" title="Cada fabricante tem seu próprio teto legal de venda ao consumidor (PMC), definido pela CMED/Anvisa. A farmácia pode vender abaixo, nunca acima.">Maior teto legal</p>
-                    <p className={`text-lg font-bold ${pricing.summary.productCount > 1 ? "text-red-600" : ""}`}>{fmtPmc(pricing.summary.maxPmc)}</p>
+                    <p className={`text-lg font-bold ${pricing.summary.manufacturerCount > 1 ? "text-red-600" : ""}`}>{fmtPmc(pricing.summary.maxPmc)}</p>
                   </div>
                   <div className="rounded-md bg-muted/40 p-3">
                     <p className="text-xs text-muted-foreground">Fabricantes</p>
