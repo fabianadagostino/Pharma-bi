@@ -6,6 +6,8 @@ import { Link } from "wouter";
 import { PageInfoButton, PageInfoPanel, PageInfoSection } from "@/components/PageInfo";
 import { PageHeader } from "@/components/PageHeader";
 
+const EMAIL_ENABLED = import.meta.env.VITE_EMAIL_ENABLED === "true";
+
 type AlertType = "demand_spike" | "demand_drop" | "stockout_predicted" | "competitor_gain" | "price_change";
 type Severity = "critical" | "high" | "medium" | "low";
 
@@ -261,9 +263,11 @@ function AlertsInfo({ onClose }: { onClose: () => void }) {
           filtram a lista ao clicar.
         </p>
       </PageInfoSection>
-      <PageInfoSection title="Receber por email">
-        <p>Envia para o seu email um resumo dos alertas ainda não lidos.</p>
-      </PageInfoSection>
+      {EMAIL_ENABLED && (
+        <PageInfoSection title="Receber por email">
+          <p>Envia para o seu email um resumo dos alertas ainda não lidos.</p>
+        </PageInfoSection>
+      )}
     </PageInfoPanel>
   );
 }
@@ -336,6 +340,8 @@ export default function Alerts() {
               Marcar todos como lido
             </button>
           )}
+          {/* E-mail desligado até configurar o Resend (RESEND_API_KEY): ligue com VITE_EMAIL_ENABLED=true. */}
+          {EMAIL_ENABLED && (
           <button
             type="button"
             className="text-xs flex items-center gap-1.5 px-3 py-1.5 rounded-md border bg-background hover:bg-muted transition-colors"
@@ -349,6 +355,7 @@ export default function Alerts() {
             <Mail className="h-3.5 w-3.5" />
             {sendDigest.isPending ? "Enviando…" : "Receber por email"}
           </button>
+          )}
         </div>
       </PageHeader>
 
