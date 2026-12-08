@@ -361,14 +361,17 @@ export default function Alerts() {
             <option key={k} value={k}>{v}</option>
           ))}
         </select>
-        <label className="flex items-center gap-1.5 text-sm cursor-pointer">
+        <label
+          className="flex items-center gap-1.5 text-sm cursor-pointer"
+          title="Por padrão a lista mostra só alertas ainda não lidos. Marque para incluir também os que você já marcou como lido (✓) — eles aparecem esmaecidos."
+        >
           <input
             type="checkbox"
             checked={showAcknowledged}
             onChange={e => { setShowAcknowledged(e.target.checked); setPage(0); }}
             className="rounded"
           />
-          Mostrar reconhecidos
+          Mostrar também os já lidos
         </label>
         <span className="text-muted-foreground text-xs ml-auto">{total.toLocaleString("pt-BR")} alertas</span>
       </div>

@@ -305,7 +305,7 @@ export default function Dashboard() {
         <StatCard
           label="Alertas abertos"
           value={summary?.activeAlerts ?? 0}
-          sub="não reconhecidos"
+          sub="não lidos"
           icon={Bell}
           trend={summary && summary.activeAlerts > 0 ? "down" : "neutral"}
         />
