@@ -39,7 +39,7 @@ function MedicationsInfo({ onClose }: { onClose: () => void }) {
           Preço máximo ao consumidor: o {b("teto legal")} de venda na farmácia, definido pela CMED/Anvisa. A farmácia
           pode vender abaixo, nunca acima; o preço praticado costuma ser menor.
         </p>
-        <p>Produtos marcados {b("liberado")} estão no regime de preço liberado da CMED: o valor não é um teto fixado pela CMED.</p>
+        <p>Etiqueta {b("preço livre")}: o produto está no regime de preço liberado da CMED. A empresa define o preço fábrica sem a fórmula de reajuste da CMED; o PMC continua sendo o teto na drogaria.</p>
       </PageInfoSection>
       <PageInfoSection title="Escudo vermelho">
         <p>Medicamento controlado: tarja preta ou tarja vermelha “sob restrição” na tabela CMED. São esses, junto com os antibióticos, que aparecem na venda do SNGPC.</p>
@@ -190,9 +190,9 @@ export default function Medications() {
                     {med.regimenPreco === "Liberado" && (
                       <span
                         className="ml-1.5 rounded px-1 py-0.5 text-[10px] font-sans font-medium bg-amber-100 text-amber-800 align-middle"
-                        title="Regime de preço liberado na CMED (não regulado): o valor não é um teto fixado pela CMED."
+                        title="Preço livre: a empresa define o preço fábrica sem a fórmula de reajuste da CMED (regime de preço liberado). O PMC continua sendo o teto na drogaria."
                       >
-                        liberado
+                        preço livre
                       </span>
                     )}
                   </td>

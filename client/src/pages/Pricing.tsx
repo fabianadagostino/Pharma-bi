@@ -92,14 +92,14 @@ function PricingInfo({ onClose }: { onClose: () => void }) {
         <p>Verde: até 50%. Amarelo: 50% a 100%. Vermelho: acima de 100%.</p>
       </PageInfoSection>
       <PageInfoSection title="PF e PMC">
-        <p>{b("PF")} (preço fábrica, sem impostos): teto para a venda da indústria à farmácia/distribuidor.</p>
+        <p>{b("PF")} (preço fábrica, sem impostos): {b("teto legal")} do preço que a indústria cobra da farmácia ou do distribuidor, definido pela CMED/Anvisa. A diferença entre PMC e PF não é a margem exata: os dois vêm com tratamento de impostos diferente.</p>
         <p>
           {b("PMC")} (preço máximo ao consumidor): {b("teto legal")} para a venda da farmácia ao paciente, definido pela
           CMED/Anvisa. A farmácia pode vender abaixo, nunca acima. O valor muda com a alíquota de ICMS de cada estado.
         </p>
         <p>
-          Produtos marcados {b("liberado")} estão no regime de preço liberado da CMED (não regulado): o valor não é um
-          teto fixado pela CMED.
+          Etiqueta {b("preço livre")} (ao lado do PF): o produto está no regime de preço liberado da CMED. A empresa
+          define o preço fábrica sem a fórmula de reajuste da CMED. O PMC continua sendo o teto na drogaria.
         </p>
       </PageInfoSection>
       <PageInfoSection title="Apresentação">
@@ -187,6 +187,12 @@ export default function Pricing() {
     { enabled: debouncedSearch.length >= 2, keepPreviousData: true },
   );
 
+  const selectedPresentationLabel = !pricing?.found
+    ? ""
+    : pricing.selectedPresentation === "all"
+      ? "todas as apresentações (não comparável)"
+      : pricing.presentations.find((p) => p.key === pricing.selectedPresentation)?.label ?? "";
+
   const { data: mktShare } = trpc.pricing.manufacturerShare.useQuery(
     { search: debouncedSearch },
     { enabled: debouncedSearch.length >= 2 },
@@ -222,12 +228,15 @@ export default function Pricing() {
         `PRINCÍPIO ATIVO: ${r.activeIngredient}`,
         ``,
         `─── PREÇOS CMED ───`,
-        r.price ? [
-          `Produtos: ${r.price.productCount}  |  Fabricantes: ${r.price.manufacturerCount}`,
-          `Menor teto legal: ${fmtPmcV(r.price.minPmc)}`,
-          `Teto legal médio: ${fmtPmcV(r.price.avgPmc)}`,
-          `Maior teto legal: ${fmtPmcV(r.price.maxPmc)}`,
-          `Dispersão:  ${r.price.dispersionPct.toFixed(1)}%`,
+        // Mesmos números da tela: só a apresentação escolhida (não mistura 1 frasco com caixa de 242).
+        pricing?.found && pricing.summary ? [
+          `Apresentação: ${selectedPresentationLabel}`,
+          `Produtos: ${pricing.summary.productCount}  |  Fabricantes: ${pricing.summary.manufacturerCount}`,
+          `Menor teto legal (PMC): ${fmtPmcV(pricing.summary.minPmc)}`,
+          `Teto legal médio (PMC): ${fmtPmcV(pricing.summary.avgPmc)}`,
+          `Maior teto legal (PMC): ${fmtPmcV(pricing.summary.maxPmc)}`,
+          `Dispersão (variação): ${pricing.summary.dispersionPct.toFixed(1)}%`,
+          `PMC = teto legal de venda na drogaria definido pela CMED. O preço praticado costuma ser menor e não está nesta base.`,
         ].join("\n") : "Sem dados CMED.",
         ``,
         `─── VOLUME SNGPC (canal controlado) ───`,
@@ -617,8 +626,8 @@ export default function Pricing() {
                       <th className="text-left px-4 py-2">Nome</th>
                       <th className="text-left px-4 py-2">Fabricante</th>
                       <th className="text-left px-4 py-2">Apresentação</th>
-                      <th className="text-right px-4 py-2">PF</th>
-                      <th className="text-right px-4 py-2" title="Preço máximo ao consumidor: teto legal de venda na farmácia definido pela CMED/Anvisa. A farmácia pode vender abaixo, nunca acima.">PMC (teto legal)</th>
+                      <th className="text-left px-4 py-2" title="Preço fábrica sem impostos: teto legal do preço que a indústria cobra da farmácia ou do distribuidor, definido pela CMED/Anvisa.">PF<span className="block text-[10px] font-normal whitespace-nowrap">preço fábrica</span></th>
+                      <th className="text-left px-4 py-2" title="Preço máximo ao consumidor: teto legal de venda na drogaria definido pela CMED/Anvisa. A drogaria pode vender abaixo, nunca acima. Não é o preço praticado.">PMC (teto legal)<span className="block text-[10px] font-normal whitespace-nowrap">preço máx. na drogaria</span></th>
                       <th className="text-left px-4 py-2">Tarja</th>
                     </tr>
                   </thead>
@@ -628,19 +637,19 @@ export default function Pricing() {
                         <td className="px-4 py-2 font-medium">{p.name}</td>
                         <td className="px-4 py-2 text-muted-foreground text-xs">{p.manufacturer}</td>
                         <td className="px-4 py-2 text-xs text-muted-foreground max-w-[200px] truncate">{p.presentation}</td>
-                        <td className="px-4 py-2 text-right tabular-nums">
+                        <td className="px-4 py-2 text-right tabular-nums whitespace-nowrap">
                           {p.pfSemImpostos != null ? fmtPmc(p.pfSemImpostos) : "—"}
-                        </td>
-                        <td className="px-4 py-2 text-right tabular-nums font-semibold text-blue-600">
-                          {fmtPmc(p.cmedPmc)}
                           {p.regimenPreco === "Liberado" && (
                             <span
                               className="ml-1.5 rounded px-1 py-0.5 text-[10px] font-medium bg-amber-100 text-amber-800 align-middle"
-                              title="Regime de preço liberado na CMED (não regulado): o valor não é um teto fixado pela CMED."
+                              title="Preço livre: a empresa define o preço fábrica sem a fórmula de reajuste da CMED (regime de preço liberado). O PMC continua sendo o teto na drogaria."
                             >
-                              liberado
+                              preço livre
                             </span>
                           )}
+                        </td>
+                        <td className="px-4 py-2 text-right tabular-nums font-semibold text-blue-600 whitespace-nowrap">
+                          {fmtPmc(p.cmedPmc)}
                         </td>
                         <td className="px-4 py-2 text-xs">
                           {p.tarja?.replace("Tarja ", "") ?? "—"}
@@ -660,7 +669,7 @@ export default function Pricing() {
         <div className="space-y-3">
           <h2 className="text-base font-semibold flex items-center gap-2">
             <TrendingUp className="h-4 w-4 text-amber-500" />
-            Maior dispersão de preço CMED (oportunidade competitiva)
+            Maior dispersão do teto legal (PMC) entre fabricantes
           </h2>
           <p className="text-xs text-muted-foreground">
             Princípios ativos com maior diferença de PMC entre fabricantes <strong className="font-medium text-foreground">na mesma

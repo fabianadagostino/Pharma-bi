@@ -66,8 +66,9 @@ function DashboardInfo({ onClose }: { onClose: () => void }) {
       </PageInfoSection>
       <PageInfoSection title="Melhores oportunidades competitivas">
         <p>
-          Princípios ativos que vendem muito e têm grande diferença de preço entre fabricantes, comparando a mesma
-          apresentação (mesma dose, forma e quantidade). Muita diferença de preço indica espaço para competir por preço.
+          Princípios ativos que vendem muito e têm grande diferença de teto legal de preço (PMC/CMED) entre fabricantes,
+          comparando a mesma apresentação (mesma dose, forma e quantidade). Muita diferença indica espaço para competir
+          por preço. É o teto, não o preço praticado na drogaria.
         </p>
       </PageInfoSection>
       <PageInfoSection title="Tendência mensal">
@@ -474,7 +475,7 @@ export default function Dashboard() {
             <TrendingUp className="h-4 w-4 text-amber-500" />
             Melhores oportunidades competitivas
             <span className="text-xs font-normal text-muted-foreground ml-1">
-              alto volume SNGPC + alta dispersão de preço CMED
+              alto volume SNGPC + alta dispersão do teto legal (PMC)
             </span>
           </h2>
           <div className="mt-3 space-y-1">
@@ -496,7 +497,7 @@ export default function Dashboard() {
               </div>
             ))}
           </div>
-          <p className="text-[11px] text-muted-foreground mt-3 leading-snug">Princípios ativos que vendem muito e têm grande diferença de preço entre fabricantes na mesma apresentação (mesma dose, forma e quantidade; disp. = quanto o mais caro custa acima do mais barato). Espaço para competir por preço.</p>
+          <p className="text-[11px] text-muted-foreground mt-3 leading-snug">Princípios ativos que vendem muito e têm grande diferença de teto legal de preço (PMC) entre fabricantes na mesma apresentação (mesma dose, forma e quantidade; disp. = quanto o maior teto fica acima do menor). Espaço para competir por preço.</p>
         </div>
       )}
 
