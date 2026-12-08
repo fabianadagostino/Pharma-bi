@@ -88,7 +88,8 @@ function AlertCard({
   // arredondaria para "0,0×", que não diz nada.
   const fmtUnits = (v: unknown) => Number(v).toLocaleString("pt-BR", { maximumFractionDigits: 0 });
   const unitsDetail = p.units != null && p.avgUnits != null
-    ? ` (${fmtUnits(p.units)} un. no mês vs média de ${fmtUnits(p.avgUnits)})`
+    // Média abaixo de 10 com casas decimais: "média de 0" escondia bases de 1 unidade em 3 meses.
+    ? ` (${fmtUnits(p.units)} un. no mês vs média de ${Number(p.avgUnits).toLocaleString("pt-BR", { maximumFractionDigits: Number(p.avgUnits) < 10 ? 2 : 0 })})`
     : "";
   const ratioLabel = ratio != null
     ? type === "demand_spike"
@@ -230,7 +231,7 @@ function AlertsInfo({ onClose }: { onClose: () => void }) {
         com os meses anteriores. SNGPC é o que a drogaria dispensou ao paciente, só controlados e antibióticos. Não é estoque.
       </p>
       <PageInfoSection title="Alta de demanda">
-        <p>A cidade vendeu 1,6× ou mais a média dos 3 meses anteriores, com pelo menos 50 unidades no mês.</p>
+        <p>A cidade vendeu 1,6× ou mais a média dos 3 meses anteriores, com pelo menos 50 unidades no mês e média de pelo menos 5 unidades por mês (bases quase zeradas gerariam razões enormes sem significado).</p>
         <p>Gravidade: {b("crítico")} a partir de 3×, {b("alto")} a partir de 2×, {b("médio")} abaixo disso.</p>
       </PageInfoSection>
       <PageInfoSection title="Queda de demanda">

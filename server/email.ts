@@ -116,7 +116,7 @@ export function buildAlertDigestHtml(items: AlertDigestItem[], appUrl: string): 
         <td style="padding:6px 10px;border-bottom:1px solid #f0f0f0">${severityLabel[a.severity] ?? a.severity}</td>
         <td style="padding:6px 10px;border-bottom:1px solid #f0f0f0">${a.activeIngredient ?? "—"}</td>
         <td style="padding:6px 10px;border-bottom:1px solid #f0f0f0">${a.cityName ? `${a.cityName}/${a.state ?? ""}` : (a.state ?? "—")}</td>
-        <td style="padding:6px 10px;border-bottom:1px solid #f0f0f0;text-align:right">${a.ratio != null ? `${a.ratio.toFixed(1)}×` : "—"}</td>
+        <td style="padding:6px 10px;border-bottom:1px solid #f0f0f0;text-align:right">${a.ratio == null ? "—" : a.type === "demand_drop" ? `${Math.round((1 - a.ratio) * 100)}% abaixo da média` : a.type === "demand_spike" ? `${a.ratio.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}× a média` : "—"}</td>
         <td style="padding:6px 10px;border-bottom:1px solid #f0f0f0;text-align:right">${a.units != null ? a.units.toLocaleString("pt-BR") : "—"}</td>
         <td style="padding:6px 10px;border-bottom:1px solid #f0f0f0">${a.yearMonth ? formatYM(a.yearMonth) : "—"}</td>
       </tr>

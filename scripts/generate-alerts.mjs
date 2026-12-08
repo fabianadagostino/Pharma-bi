@@ -21,6 +21,8 @@ if (!connectionString) { console.error("PG_DATABASE_URL não definida"); process
 const SPIKE_RATIO = 1.6;
 const DROP_RATIO  = 0.4;
 const MIN_VOLUME  = 50;
+// Alta só conta se a base histórica tiver volume: 1 unidade em 3 meses virava "169× a média".
+const MIN_SPIKE_AVG = 5;
 const MAX_ALERTS  = 2000; // limitar para não estourar a tabela
 
 async function main() {
@@ -103,14 +105,14 @@ async function main() {
 
     const ratio = row.units / avg;
 
-    if (ratio >= SPIKE_RATIO && row.units >= MIN_VOLUME) {
+    if (ratio >= SPIKE_RATIO && row.units >= MIN_VOLUME && avg >= MIN_SPIKE_AVG) {
       spikes.push({
         type: "demand_spike",
         cityIbge: row.cityIbge,
         state: row.state,
         activeIngredient: row.activeIngredient,
         units: row.units,
-        avg: parseFloat(avg.toFixed(1)),
+        avg: parseFloat(avg.toFixed(2)),
         ratio: parseFloat(ratio.toFixed(2)),
         severity: ratio >= 3 ? "critical" : ratio >= 2 ? "high" : "medium",
         yearMonth: lastMonth,
@@ -122,7 +124,7 @@ async function main() {
         state: row.state,
         activeIngredient: row.activeIngredient,
         units: row.units,
-        avg: parseFloat(avg.toFixed(1)),
+        avg: parseFloat(avg.toFixed(2)),
         ratio: parseFloat(ratio.toFixed(2)),
         severity: ratio <= 0.15 ? "high" : "medium",
         yearMonth: lastMonth,

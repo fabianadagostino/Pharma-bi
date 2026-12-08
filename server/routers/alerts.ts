@@ -74,7 +74,7 @@ async function generateSngpcAlerts(db: ReturnType<typeof getPgDb>, yearMonth: st
         'yearMonth', ${yearMonth}::text
       )
     FROM computed
-    WHERE (ratio >= 1.6 AND units >= 50)
+    WHERE (ratio >= 1.6 AND units >= 50 AND avg_units >= 5)
        OR (ratio <= 0.4 AND avg_units >= 50)
     ORDER BY ABS(ratio - 1) DESC
     LIMIT 2000
