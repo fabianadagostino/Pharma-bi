@@ -2,6 +2,7 @@ import { count, sql } from "drizzle-orm";
 import { authenticatedProcedure, router } from "../_core/trpc";
 import { getPgDb } from "../db-pg";
 import { getSngpcMonths } from "../sngpcMonths";
+import { getIngredientDispersion } from "../presentationDispersion";
 import { alerts, medications, municipalities, pharmacies, sngpcData } from "../../drizzle-pg/schema";
 
 export const dashboardRouter = router({
@@ -165,57 +166,29 @@ export const dashboardRouter = router({
     const { full } = await getSngpcMonths(db);
     if (!full.length) return [];
     const latestFull = full[0]!;
-    const rows = await db.execute(sql`
-      WITH sngpc_vol AS (
-        SELECT "activeIngredient", SUM("totalUnits")::bigint AS total_units
-        FROM "sngpcData"
-        WHERE "yearMonth" = ${latestFull}
-        GROUP BY "activeIngredient"
-        HAVING SUM("totalUnits") > 500
-      ),
-      price_disp AS (
-        SELECT
-          "activeIngredient",
-          COUNT(DISTINCT manufacturer) AS manufacturer_count,
-          MIN("cmedPmc"::numeric) AS min_pmc,
-          MAX("cmedPmc"::numeric) AS max_pmc,
-          ROUND(((MAX("cmedPmc"::numeric) - MIN("cmedPmc"::numeric)) / NULLIF(MIN("cmedPmc"::numeric),0)) * 100, 1) AS dispersion_pct
-        FROM medications
-        WHERE "cmedPmc" IS NOT NULL AND "cmedPmc" > 0
-        GROUP BY "activeIngredient"
-        HAVING COUNT(DISTINCT manufacturer) >= 2 AND MIN("cmedPmc"::numeric) > 0
-      )
-      SELECT
-        s."activeIngredient",
-        s.total_units,
-        p.manufacturer_count,
-        p.min_pmc,
-        p.max_pmc,
-        p.dispersion_pct,
-        -- composite score: log(volume) * dispersion
-        ROUND(LN(s.total_units::numeric + 1) * p.dispersion_pct, 1) AS opportunity_score
-      FROM sngpc_vol s
-      JOIN price_disp p ON lower(p."activeIngredient") = lower(s."activeIngredient")
-      ORDER BY opportunity_score DESC
-      LIMIT 10
+    const vol = await db.execute(sql`
+      SELECT "activeIngredient", SUM("totalUnits")::bigint AS total_units
+      FROM "sngpcData"
+      WHERE "yearMonth" = ${latestFull}
+      GROUP BY "activeIngredient"
+      HAVING SUM("totalUnits") > 500
     `);
-
-    return (rows.rows as Array<{
-      activeIngredient: string;
-      total_units: string;
-      manufacturer_count: number;
-      min_pmc: string;
-      max_pmc: string;
-      dispersion_pct: string;
-      opportunity_score: string;
-    }>).map((r) => ({
-      activeIngredient: r.activeIngredient,
-      totalUnits: Number(r.total_units),
-      manufacturerCount: Number(r.manufacturer_count),
-      minPmc: parseFloat(r.min_pmc),
-      maxPmc: parseFloat(r.max_pmc),
-      dispersionPct: parseFloat(r.dispersion_pct),
-      opportunityScore: parseFloat(r.opportunity_score),
-    }));
+    // Dispersão dentro da mesma apresentação (ver presentationDispersion.ts).
+    const byIng = await getIngredientDispersion(db);
+    return (vol.rows as Array<{ activeIngredient: string; total_units: string }>)
+      .flatMap((v) => {
+        const d = byIng.get(v.activeIngredient.toUpperCase());
+        if (!d) return [];
+        const totalUnits = Number(v.total_units);
+        return [{
+          ...d,
+          activeIngredient: v.activeIngredient,
+          totalUnits,
+          // score composto: log(volume) × dispersão
+          opportunityScore: Math.round(Math.log(totalUnits + 1) * d.dispersionPct * 10) / 10,
+        }];
+      })
+      .sort((a, b) => b.opportunityScore - a.opportunityScore)
+      .slice(0, 10);
   }),
 });

@@ -2,8 +2,10 @@ import { useState, useCallback } from "react";
 import { Link } from "wouter";
 import { Search, Download, TrendingUp, TrendingDown, BarChart2, Package, Building2, X, PieChart as PieIcon, Map } from "lucide-react";
 import { trpc } from "@/lib/trpc";
+import { abrevFabricante } from "@/lib/fabricante";
+import { PageInfoButton, PageInfoPanel, PageInfoSection } from "@/components/PageInfo";
 import {
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell,
+  XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell,
   PieChart, Pie, Legend, AreaChart, Area,
 } from "recharts";
 
@@ -13,6 +15,39 @@ function fmt(n: number, decimals = 2) {
 function fmtPmc(n: number) {
   return `R$ ${fmt(n)}`;
 }
+/** Faixa de PMC (mín–máx) por fabricante, no mesmo formato das listas de barras do Dashboard. */
+function PmcRangeList({ data, color = "hsl(0,98%,48%)" }: {
+  data: { name: string; fullName: string; minPmc: number; maxPmc: number }[];
+  color?: string;
+}) {
+  const max = Math.max(...data.map((d) => d.maxPmc), 1);
+  return (
+    <div className="space-y-2">
+      {data.map((d) => {
+        const left = (d.minPmc / max) * 100;
+        const width = ((d.maxPmc - d.minPmc) / max) * 100;
+        const single = d.minPmc === d.maxPmc;
+        return (
+          <div key={d.fullName} title={d.fullName}>
+            <div className="flex items-baseline justify-between gap-2 text-xs mb-0.5">
+              <span className="font-medium truncate">{d.name}</span>
+              <span className="tabular-nums text-muted-foreground whitespace-nowrap">
+                {single ? fmtPmc(d.minPmc) : `${fmtPmc(d.minPmc)} – ${fmtPmc(d.maxPmc)}`}
+              </span>
+            </div>
+            <div className="relative w-full h-2 rounded-sm overflow-hidden bg-muted/30">
+              <div
+                className="absolute h-full rounded-sm"
+                style={{ left: `${left}%`, width: `${width}%`, backgroundColor: color, minWidth: 4 }}
+              />
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function fmtK(n: number) {
   if (n >= 1_000_000) return `${fmt(n / 1_000_000, 1)}M`;
   if (n >= 1_000) return `${fmt(n / 1_000, 1)}k`;
@@ -21,13 +56,13 @@ function fmtK(n: number) {
 
 const COLORS = ["#3b82f6", "#22c55e", "#f59e0b", "#ef4444", "#8b5cf6", "#ec4899", "#06b6d4", "#84cc16"];
 
-function DispersionBadge({ pct }: { pct: number }) {
+function DispersionBadge({ pct, showLabel = true }: { pct: number; showLabel?: boolean }) {
   const color = pct > 100 ? "bg-red-100 text-red-700" : pct > 50 ? "bg-amber-100 text-amber-700" : "bg-green-100 text-green-700";
   const Icon = pct > 50 ? TrendingUp : TrendingDown;
   return (
     <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ${color}`}>
       <Icon className="h-3 w-3" />
-      {fmt(pct, 1)}% dispersão
+      {fmt(pct, 1)}%{showLabel ? " dispersão" : ""}
     </span>
   );
 }
@@ -36,18 +71,97 @@ function getInitialSearch() {
   return new URLSearchParams(window.location.search).get("search") ?? "";
 }
 
+/** Painel "Como a página funciona" da Inteligência de Preços. */
+function PricingInfo({ onClose }: { onClose: () => void }) {
+  const b = (t: string) => <strong className="font-medium text-foreground">{t}</strong>;
+  return (
+    <PageInfoPanel title="Como a página funciona" onClose={onClose}>
+      <p className="text-foreground/90 leading-relaxed">
+        Compara preços e volume de venda de um princípio ativo entre fabricantes. Os {b("preços")} vêm da tabela
+        CMED (ANVISA), que define o teto legal de preço de cada apresentação. Não é o preço praticado na drogaria.
+        O {b("volume")} vem do SNGPC: unidades dispensadas pelas drogarias, só de controlados e antibióticos.
+      </p>
+      <PageInfoSection title="Sem busca: maior dispersão">
+        <p>
+          Princípios ativos com maior diferença de preço entre fabricantes {b("na mesma apresentação")} (a vendida
+          por mais fabricantes, mostrada abaixo do nome). {b("Dispersão")} = quanto o PMC mais caro está acima do
+          mais barato: (máx − mín) ÷ mín. Ex.: 100% = o mais caro custa o dobro.
+        </p>
+        <p>Dispersões altas costumam ser medicamento de referência/marca contra genérico.</p>
+        <p>Verde: até 50%. Amarelo: 50% a 100%. Vermelho: acima de 100%.</p>
+      </PageInfoSection>
+      <PageInfoSection title="PF e PMC">
+        <p>{b("PF")} (preço fábrica, sem impostos): teto para a venda da indústria à farmácia/distribuidor.</p>
+        <p>{b("PMC")} (preço máximo ao consumidor): teto para a venda da farmácia ao paciente.</p>
+      </PageInfoSection>
+      <PageInfoSection title="Apresentação">
+        <p>
+          Os preços vêm da CMED exatamente como publicados, um por apresentação registrada. O agrupamento de
+          apresentações iguais é feito pelo sistema, lendo o texto da apresentação; nenhum preço é estimado.
+        </p>
+        <p>
+          Ao buscar um princípio ativo, a página abre na apresentação com mais fabricantes (ex.: “500 mg/ml ·
+          solução oral gotas · 20 ml”). Troque na lista para comparar outra.
+        </p>
+        <p>
+          Apresentações iguais têm a mesma dose, forma e quantidade; o material da embalagem (plástico, vidro,
+          âmbar) é ignorado. “242 × 20 ml” é uma caixa com 242 frascos, normalmente de uso hospitalar.
+        </p>
+        <p>
+          “Todas as apresentações” mistura tamanhos de embalagem: a dispersão vira 1 frasco contra uma caixa de
+          centenas e não serve para comparar preço.
+        </p>
+      </PageInfoSection>
+      <PageInfoSection title="Resumo e PMC por fabricante">
+        <p>
+          Menor, médio e maior PMC da apresentação escolhida, e quantos fabricantes a vendem. O gráfico mostra a
+          faixa de PMC de cada fabricante.
+        </p>
+      </PageInfoSection>
+      <PageInfoSection title="Share de volume SNGPC">
+        <p>
+          Participação de cada fabricante nas unidades vendidas no SNGPC. Mede a venda de produtos controlados e
+          antibióticos. Não inclui outros canais (hospital, governo).
+        </p>
+      </PageInfoSection>
+      <PageInfoSection title="Volume por estado e tendência">
+        <p>
+          Unidades vendidas por UF no mês mais recente completo, com a variação contra o mês anterior (MoM), e a
+          evolução mês a mês no Brasil.
+        </p>
+      </PageInfoSection>
+      <PageInfoSection title="Downloads">
+        <p>{b("Relatório .txt:")} resumo de preços e volume do princípio ativo.</p>
+        <p>{b("SNGPC CSV:")} os dados de venda em planilha.</p>
+      </PageInfoSection>
+    </PageInfoPanel>
+  );
+}
+
 export default function Pricing() {
   const [search, setSearch] = useState(getInitialSearch);
   const [debouncedSearch, setDebouncedSearch] = useState(() => getInitialSearch().trim());
   const [debounceTimer, setDebounceTimer] = useState<ReturnType<typeof setTimeout> | null>(null);
   const [showSuggestions, setShowSuggestions] = useState(false);
+  const [showInfo, setShowInfo] = useState(false);
+  const closeInfo = useCallback(() => setShowInfo(false), []);
 
   const handleSearch = useCallback((v: string) => {
     setSearch(v);
     setShowSuggestions(true);
     if (debounceTimer) clearTimeout(debounceTimer);
-    const t = setTimeout(() => setDebouncedSearch(v.trim()), 400);
+    const t = setTimeout(() => { setDebouncedSearch(v.trim()); setPresentationKey(undefined); }, 400);
     setDebounceTimer(t);
+  }, [debounceTimer]);
+
+  /** Abre direto o princípio ativo (sem esperar escolher na lista de sugestões). */
+  const openIngredient = useCallback((name: string, presentation?: string) => {
+    if (debounceTimer) clearTimeout(debounceTimer);
+    setSearch(name);
+    setDebouncedSearch(name);
+    setPresentationKey(presentation);
+    setShowSuggestions(false);
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }, [debounceTimer]);
 
   const { data: suggestions } = trpc.medications.list.useQuery(
@@ -55,9 +169,14 @@ export default function Pricing() {
     { enabled: search.trim().length >= 2 && showSuggestions },
   );
 
+  // Apresentação escolhida (undefined = a que tem mais fabricantes; "all" = todas).
+  const [presentationKey, setPresentationKey] = useState<string | undefined>(
+    () => new URLSearchParams(window.location.search).get("apresentacao") ?? undefined,
+  );
+
   const { data: pricing, isLoading } = trpc.pricing.competitorPricing.useQuery(
-    { search: debouncedSearch },
-    { enabled: debouncedSearch.length >= 2 },
+    { search: debouncedSearch, presentation: presentationKey },
+    { enabled: debouncedSearch.length >= 2, keepPreviousData: true },
   );
 
   const { data: mktShare } = trpc.pricing.manufacturerShare.useQuery(
@@ -157,7 +276,7 @@ export default function Pricing() {
     ? [...(pricing.byManufacturer ?? [])]
         .slice(0, 12)
         .map((m) => ({
-          name: m.manufacturer.length > 20 ? m.manufacturer.slice(0, 20) + "…" : m.manufacturer,
+          name: abrevFabricante(m.manufacturer),
           fullName: m.manufacturer,
           minPmc: m.minPmc,
           maxPmc: m.maxPmc,
@@ -171,7 +290,9 @@ export default function Pricing() {
         <h1 className="text-2xl font-bold flex items-center gap-2">
           <BarChart2 className="h-6 w-6 text-blue-600" />
           Inteligência de Preços
+          <PageInfoButton open={showInfo} onToggle={() => setShowInfo(v => !v)} label="Como a página funciona" />
         </h1>
+        {showInfo && <PricingInfo onClose={closeInfo} />}
         {debouncedSearch.length >= 2 && (
           <div className="flex items-center gap-2">
             <button
@@ -209,7 +330,7 @@ export default function Pricing() {
           <button
             type="button"
             className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-            onClick={() => { setSearch(""); setDebouncedSearch(""); setShowSuggestions(false); }}
+            onClick={() => { setSearch(""); setDebouncedSearch(""); setPresentationKey(undefined); setShowSuggestions(false); }}
           >
             <X className="h-4 w-4" />
           </button>
@@ -225,6 +346,7 @@ export default function Pricing() {
                     const name = m.activeIngredient ?? m.name;
                     setSearch(name);
                     setDebouncedSearch(name);
+                    setPresentationKey(undefined);
                     setShowSuggestions(false);
                   }}
                 >
@@ -279,6 +401,30 @@ export default function Pricing() {
                   </Link>
                 </div>
               </div>
+              {pricing.presentations.length > 0 && (
+                <div className="space-y-1">
+                  <label className="flex flex-wrap items-center gap-2 text-sm">
+                    <span className="text-muted-foreground">Apresentação:</span>
+                    <select
+                      value={pricing.selectedPresentation}
+                      onChange={(e) => setPresentationKey(e.target.value)}
+                      className="rounded-md border bg-background px-3 py-1.5 text-sm max-w-full"
+                    >
+                      {pricing.presentations.map((p) => (
+                        <option key={p.key} value={p.key}>
+                          {p.label} — {p.manufacturerCount} {p.manufacturerCount === 1 ? "fabricante" : "fabricantes"}
+                        </option>
+                      ))}
+                      <option value="all">Todas as apresentações ({pricing.presentations.length}) — não comparável</option>
+                    </select>
+                  </label>
+                  <p className="text-[11px] text-muted-foreground leading-snug">
+                    {pricing.selectedPresentation === "all"
+                      ? "Mistura doses, formas e tamanhos de embalagem: a dispersão compara, por exemplo, 1 frasco com uma caixa de 200 frascos. Use só como visão geral."
+                      : "Preços, dispersão, gráfico e tabela comparam só esta apresentação (mesma dose, forma e quantidade) entre fabricantes. A lista vem ordenada pela que tem mais fabricantes."}
+                  </p>
+                </div>
+              )}
               {pricing.summary && (
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   <div className="rounded-md bg-muted/40 p-3">
@@ -309,25 +455,11 @@ export default function Pricing() {
                   <Building2 className="h-4 w-4" />
                   PMC por fabricante (mín–máx)
                 </h3>
-                <ResponsiveContainer width="100%" height={Math.max(180, manufacturerChartData.length * 32)}>
-                  <BarChart
-                    data={manufacturerChartData}
-                    layout="vertical"
-                    margin={{ left: 8, right: 32, top: 4, bottom: 4 }}
-                  >
-                    <CartesianGrid strokeDasharray="3 3" horizontal={false} />
-                    <XAxis type="number" tickFormatter={(v) => `R$${fmt(v, 0)}`} tick={{ fontSize: 11 }} />
-                    <YAxis type="category" dataKey="name" tick={{ fontSize: 11 }} width={160} />
-                    <Tooltip
-                      formatter={(v, _n, props) => [
-                        `${fmtPmc(Number(v))} (${(props.payload as { fullName?: string }).fullName ?? ""})`,
-                        _n === "minPmc" ? "PMC mín" : "PMC máx",
-                      ]}
-                    />
-                    <Bar dataKey="minPmc" name="PMC mín" fill="#22c55e" radius={[0, 2, 2, 0]} />
-                    <Bar dataKey="maxPmc" name="PMC máx" fill="#3b82f6" radius={[0, 2, 2, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
+                <PmcRangeList data={manufacturerChartData} />
+                <p className="text-[11px] text-muted-foreground mt-3 leading-snug">
+                  Preço máximo ao consumidor (PMC, tabela CMED) das apresentações de cada fabricante. O trecho vermelho
+                  vai do menor ao maior PMC; quando é só um ponto, o fabricante tem um único preço. Passe o mouse para ver o nome completo.
+                </p>
               </div>
             )}
 
@@ -499,7 +631,8 @@ export default function Pricing() {
             Maior dispersão de preço CMED (oportunidade competitiva)
           </h2>
           <p className="text-xs text-muted-foreground">
-            Moléculas com maior diferença entre o PMC mínimo e máximo entre fabricantes.
+            Princípios ativos com maior diferença de PMC entre fabricantes <strong className="font-medium text-foreground">na mesma
+            apresentação</strong> (mesma dose, forma e quantidade), usando a apresentação vendida por mais fabricantes.
             Alta dispersão indica espaço para concorrência de preço.
           </p>
           <div className="rounded-xl border bg-card overflow-hidden">
@@ -511,7 +644,7 @@ export default function Pricing() {
                     <th className="text-left px-4 py-2">Princípio Ativo</th>
                     <th className="text-right px-4 py-2">PMC mín</th>
                     <th className="text-right px-4 py-2">PMC máx</th>
-                    <th className="text-right px-4 py-2">Dispersão</th>
+                    <th className="text-right px-4 py-2">Dispersão (variação)</th>
                     <th className="text-right px-4 py-2">Fabricantes</th>
                     <th className="px-4 py-2"></th>
                   </tr>
@@ -520,18 +653,21 @@ export default function Pricing() {
                   {topDispersion.map((r, i) => (
                     <tr key={r.activeIngredient} className="hover:bg-muted/30">
                       <td className="px-4 py-2 text-muted-foreground tabular-nums">{i + 1}</td>
-                      <td className="px-4 py-2 font-medium">{r.activeIngredient}</td>
+                      <td className="px-4 py-2">
+                        <div className="font-medium">{r.activeIngredient}</div>
+                        <div className="text-xs text-muted-foreground">{r.presentationLabel}</div>
+                      </td>
                       <td className="px-4 py-2 text-right tabular-nums text-green-600">{fmtPmc(r.minPmc)}</td>
                       <td className="px-4 py-2 text-right tabular-nums text-red-600">{fmtPmc(r.maxPmc)}</td>
                       <td className="px-4 py-2 text-right">
-                        <DispersionBadge pct={r.dispersionPct} />
+                        <DispersionBadge pct={r.dispersionPct} showLabel={false} />
                       </td>
                       <td className="px-4 py-2 text-right tabular-nums text-muted-foreground">{r.manufacturerCount}</td>
                       <td className="px-4 py-2">
                         <button
                           type="button"
                           className="text-xs text-primary hover:underline"
-                          onClick={() => handleSearch(r.activeIngredient)}
+                          onClick={() => openIngredient(r.activeIngredient, r.presentationKey)}
                         >
                           Ver →
                         </button>

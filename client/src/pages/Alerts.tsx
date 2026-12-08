@@ -1,7 +1,8 @@
-import { useState } from "react";
-import { Bell, AlertTriangle, TrendingUp, TrendingDown, Check, CheckCheck, RefreshCw, ChevronDown, ChevronUp, Mail, Info } from "lucide-react";
+import { useCallback, useState } from "react";
+import { Bell, AlertTriangle, TrendingUp, TrendingDown, Check, CheckCheck, RefreshCw, ChevronDown, ChevronUp, Mail } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { Link } from "wouter";
+import { PageInfoButton, PageInfoPanel, PageInfoSection } from "@/components/PageInfo";
 
 type AlertType = "demand_spike" | "demand_drop" | "stockout_predicted" | "competitor_gain" | "price_change";
 type Severity = "critical" | "high" | "medium" | "low";
@@ -79,9 +80,18 @@ function AlertCard({
       ? `${item.municipalityName} (${p.state ?? ""})`
       : p.state ? `${p.cityIbge ?? ""}  — ${p.state}` : null;
 
-  const ratio = p.ratio ? parseFloat(String(p.ratio)) : null;
+  const ratio = p.ratio != null ? parseFloat(String(p.ratio)) : null;
+  // ratio = unidades do mês ÷ média dos 3 meses anteriores.
+  // Alta: "2,3× a média". Queda: em % ("98% abaixo da média"), pois 1 ÷ 59 = 0,02×
+  // arredondaria para "0,0×", que não diz nada.
+  const fmtUnits = (v: unknown) => Number(v).toLocaleString("pt-BR", { maximumFractionDigits: 0 });
+  const unitsDetail = p.units != null && p.avgUnits != null
+    ? ` (${fmtUnits(p.units)} un. no mês vs média de ${fmtUnits(p.avgUnits)})`
+    : "";
   const ratioLabel = ratio != null
-    ? `${ratio.toFixed(1)}× ${type === "demand_spike" ? "acima" : "abaixo"} da média`
+    ? type === "demand_spike"
+      ? `${ratio.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}× a média${unitsDetail}`
+      : `${Math.round((1 - ratio) * 100)}% abaixo da média${unitsDetail}`
     : type === "competitor_gain" && p.momPct != null
       ? `+${Number(p.momPct).toFixed(1)}% MoM em ${p.cityCount ?? "?"} cidades`
       : type === "stockout_predicted" && p.cityPct != null && p.statePct != null
@@ -208,12 +218,61 @@ function AlertCard({
   );
 }
 
+/** Painel "Como a página funciona" dos Alertas. */
+function AlertsInfo({ onClose }: { onClose: () => void }) {
+  const b = (t: string) => <strong className="font-medium text-foreground">{t}</strong>;
+  return (
+    <PageInfoPanel title="Como a página funciona" onClose={onClose}>
+      <p className="text-foreground/90 leading-relaxed">
+        Os alertas comparam a {b("venda (sell-out SNGPC)")} de cada cidade × princípio ativo no último mês completo
+        com os meses anteriores. SNGPC é o que a drogaria dispensou ao paciente, só controlados e antibióticos. Não é estoque.
+      </p>
+      <PageInfoSection title="Alta de demanda">
+        <p>A cidade vendeu 1,6× ou mais a média dos 3 meses anteriores, com pelo menos 50 unidades no mês.</p>
+        <p>Gravidade: {b("crítico")} a partir de 3×, {b("alto")} a partir de 2×, {b("médio")} abaixo disso.</p>
+      </PageInfoSection>
+      <PageInfoSection title="Queda de demanda">
+        <p>A cidade vendeu 40% ou menos da média dos 3 meses anteriores, numa cidade com média de pelo menos 50 unidades.</p>
+        <p>Gravidade: {b("alto")} quando vendeu 15% ou menos da média, {b("médio")} nos demais casos.</p>
+        <p>
+          Quedas muito bruscas (ex.: de 59 para 1) muitas vezes são farmácias que não enviaram os dados à ANVISA
+          naquele mês. Vale ver se outros produtos da mesma cidade também caíram.
+        </p>
+      </PageInfoSection>
+      <PageInfoSection title="Risco de ruptura">
+        <p>
+          A venda {b("na cidade")} caiu 40% ou mais contra o mês anterior, mas no {b("estado")} ficou estável ou subiu
+          (caiu menos de 10%). Se a região continua comprando e só aquela cidade parou, o mais provável é falta do
+          produto nas drogarias, e não queda de procura. Só entra cidade com pelo menos 30 unidades no mês anterior.
+        </p>
+        <p>
+          Gravidade: {b("crítico")} quando a cidade caiu 70% ou mais e o estado subiu; {b("alto")} quando caiu 50% ou
+          mais; {b("médio")} nos demais casos.
+        </p>
+        <p>É um indício, não uma confirmação: vale checar com as drogarias ou com o distribuidor.</p>
+      </PageInfoSection>
+      <PageInfoSection title="Lidos e filtros">
+        <p>
+          Clique em ✓ para marcar um alerta como lido, ou use “Marcar todos como lido”. Alertas lidos somem da lista;
+          marque “Mostrar também os já lidos” para vê-los de novo. Os cartões do topo contam só os não lidos e
+          filtram a lista ao clicar.
+        </p>
+      </PageInfoSection>
+      <PageInfoSection title="Receber por email">
+        <p>Envia para o seu email um resumo dos alertas ainda não lidos.</p>
+      </PageInfoSection>
+    </PageInfoPanel>
+  );
+}
+
 export default function Alerts() {
   const utils = trpc.useContext();
   const [typeFilter, setTypeFilter] = useState<AlertType | "">("");
   const [severityFilter, setSeverityFilter] = useState<Severity | "">("");
   const [showAcknowledged, setShowAcknowledged] = useState(false);
   const [page, setPage] = useState(0);
+  const [showInfo, setShowInfo] = useState(false);
+  const closeInfo = useCallback(() => setShowInfo(false), []);
   const PAGE_SIZE = 30;
 
   const { data, isLoading, refetch } = trpc.alerts.list.useQuery({
@@ -247,11 +306,13 @@ export default function Alerts() {
           <Bell className="h-6 w-6" />
           Alertas
           {summary && summary.totalUnread > 0 && (
-            <span className="ml-1 inline-flex items-center justify-center rounded-full bg-red-500 text-white text-xs font-bold w-6 h-6">
+            <span className="ml-1 inline-flex items-center justify-center rounded-full bg-red-500 text-white text-[10px] leading-none font-semibold w-6 h-6">
               {summary.totalUnread > 99 ? "99+" : summary.totalUnread}
             </span>
           )}
+          <PageInfoButton open={showInfo} onToggle={() => setShowInfo(v => !v)} label="Como a página funciona" />
         </h1>
+        {showInfo && <AlertsInfo onClose={closeInfo} />}
         <div className="flex gap-2">
           <button
             type="button"
@@ -294,26 +355,6 @@ export default function Alerts() {
           <button type="button" onClick={() => setDigestMsg(null)} className="ml-2 opacity-60 hover:opacity-100">×</button>
         </div>
       )}
-
-      <div className="rounded-md bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 px-4 py-3 text-xs text-blue-900 dark:text-blue-200 flex items-start gap-2">
-        <Info className="h-4 w-4 mt-0.5 shrink-0" />
-        <div className="leading-snug space-y-1">
-          <p>
-            Os alertas comparam a <strong>Venda (sell-out SNGPC)</strong> de cada cidade × princípio ativo
-            no mês mais recente com os meses anteriores.
-          </p>
-          <ul className="list-disc pl-4 space-y-0.5">
-            <li><strong>Alta de demanda:</strong> a cidade vendeu mais de 1,6× a média dos 3 meses anteriores.</li>
-            <li><strong>Queda de demanda:</strong> a cidade vendeu menos de 40% da média dos 3 meses anteriores.</li>
-            <li>
-              <strong>Risco de ruptura:</strong> a venda <em>na cidade</em> caiu 40% ou mais, mas no <em>estado</em> ficou
-              estável ou subiu. Se as pessoas da região continuam comprando e só aquela cidade parou, o mais provável
-              é falta do produto nas drogarias (ruptura), e não queda de procura. É um indício, não uma confirmação:
-              vale checar com as drogarias ou com o distribuidor.
-            </li>
-          </ul>
-        </div>
-      </div>
 
       {/* Resumo por tipo */}
       {summary && summary.byType.length > 0 && (

@@ -1,6 +1,7 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { trpc } from "@/lib/trpc";
-import { Factory, Download, Info, TrendingUp, TrendingDown, Minus } from "lucide-react";
+import { PageInfoButton, PageInfoPanel, PageInfoSection } from "@/components/PageInfo";
+import { Factory, Download, TrendingUp, TrendingDown, Minus } from "lucide-react";
 
 const UFS = [
   "AC","AL","AM","AP","BA","CE","DF","ES","GO","MA","MG","MS","MT","PA","PB","PE","PI","PR","RJ","RN","RO","RR","RS","SC","SE","SP","TO",
@@ -26,11 +27,52 @@ function abrevIngrediente(name: string): string {
   return s || name.trim().toUpperCase();
 }
 
+/** Painel "Como a página funciona" da Alta demanda. */
+function HighDemandInfo({ onClose }: { onClose: () => void }) {
+  const b = (t: string) => <strong className="font-medium text-foreground">{t}</strong>;
+  return (
+    <PageInfoPanel title="Como a página funciona" onClose={onClose}>
+      <p className="text-foreground/90 leading-relaxed">
+        Ranking de pares {b("princípio ativo × estado")} (ou × município) pela {b("venda (sell-out SNGPC)")}: unidades
+        que as drogarias dispensaram ao paciente no último mês completo. Só controlados e antibióticos. Não é estoque
+        nem compra do distribuidor.
+      </p>
+      <PageInfoSection title="Score (0–100)">
+        <p>
+          50% volume do mês + 30% crescimento contra o mês anterior + 20% penetração (unidades por mil habitantes).
+          Cada parte é comparada com o P95 do recorte, ou seja, com os 5% maiores valores da lista.
+        </p>
+      </PageInfoSection>
+      <PageInfoSection title="Produção sugerida">
+        <p>
+          Projeção do próximo mês: média dos últimos 3 meses ajustada pela tendência recente, limitada a 1,5× o mês
+          atual para não extrapolar. É um ponto de partida: a decisão final cruza com sell-in, contratos de rede e
+          sazonalidade do princípio ativo.
+        </p>
+      </PageInfoSection>
+      <PageInfoSection title="Correção de dados">
+        <p>
+          Valores impossíveis na fonte (erros de digitação da ANVISA) são substituídos pela mediana dos outros meses
+          daquele item.
+        </p>
+      </PageInfoSection>
+      <PageInfoSection title="Filtros e exportação">
+        <p>
+          Escolha Estado ou Município, filtre por UF e por princípio ativo. O botão de exportar baixa a lista em CSV
+          (abre no Excel).
+        </p>
+      </PageInfoSection>
+    </PageInfoPanel>
+  );
+}
+
 export default function HighDemand() {
   const [granularity, setGranularity] = useState<"state" | "city">("state");
   const [state, setState] = useState<string>("");
   const [ingredient, setIngredient] = useState<string>("");
   const [limit, setLimit] = useState<number>(50);
+  const [showInfo, setShowInfo] = useState(false);
+  const closeInfo = useCallback(() => setShowInfo(false), []);
 
   const { data, isLoading } = trpc.market.productionPriority.useQuery({
     granularity,
@@ -82,31 +124,15 @@ export default function HighDemand() {
         <h1 className="text-2xl font-bold flex items-center gap-2">
           <Factory className="h-6 w-6" />
           Alta demanda · Prioridade de produção
+          <PageInfoButton open={showInfo} onToggle={() => setShowInfo(v => !v)} label="Como a página funciona" />
         </h1>
+        {showInfo && <HighDemandInfo onClose={closeInfo} />}
         {data?.found && (
           <span className="text-xs text-muted-foreground">
             Base: {fmtYM(data.curMonth)}
             {data.prevMonth && ` (vs ${fmtYM(data.prevMonth)})`} · média móvel 3M
           </span>
         )}
-      </div>
-
-      <div className="rounded-md bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 px-4 py-3 text-xs text-blue-900 dark:text-blue-200 flex items-start gap-2">
-        <Info className="h-4 w-4 mt-0.5 shrink-0" />
-        <div className="leading-snug">
-          <p>
-            <strong>O que você está vendo:</strong> ranking de pares{" "}
-            <em>princípio ativo × {granularity === "state" ? "estado" : "município"}</em> pelo
-            <strong> Venda (sell-out SNGPC)</strong> (unidades vendidas pelas drogarias ao paciente).
-            Valores impossíveis na fonte (erros de digitação da ANVISA) são substituídos pela mediana dos outros meses.
-            Não é estoque nem compras do distribuidor.
-          </p>
-          <p className="mt-1">
-            <strong>Score (0–100)</strong> = 50% volume do mês + 30% crescimento vs mês anterior + 20% penetração por mil habitantes,
-            normalizado pelo P95 do recorte. <strong>Produção sugerida</strong> projeta o próximo mês usando a média móvel de 3 meses
-            ajustada pela tendência recente (teto de 1,5× o mês atual para evitar extrapolação). É baseline — decisão final cruza com sell-in, contratos de rede e sazonalidade do princípio ativo.
-          </p>
-        </div>
       </div>
 
       {/* Filtros */}

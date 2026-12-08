@@ -5,6 +5,17 @@ import { medications, sngpcData } from "../../drizzle-pg/schema";
 import { getPgDb } from "../db-pg";
 import { getSngpcMonths } from "../sngpcMonths";
 import { medicationSearchWhere } from "../medicationSearch";
+import { presentationGroup } from "@shared/presentationGroup";
+import { getIngredientDispersion } from "../presentationDispersion";
+
+/**
+ * Regex (Postgres, case-insensitive com ~*) que casa o termo como PALAVRA INTEIRA.
+ * Evita que "CITALOPRAM" pegue "ESCITALOPRAM" ou "OFLOXACINO" pegue "CIPROFLOXACINO".
+ */
+export function wordRegex(term: string): string {
+  const escaped = term.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return `(^|[^A-Za-zÀ-ÿ0-9])${escaped}($|[^A-Za-zÀ-ÿ0-9])`;
+}
 
 function primaryIngredientToken(activeIngredient: string): string {
   return activeIngredient
@@ -15,6 +26,28 @@ function primaryIngredientToken(activeIngredient: string): string {
     .replace(/^CLORIDRATO\s+/i, "")
     .trim()
     .split(/\s+/)[0] ?? activeIngredient;
+}
+
+/**
+ * Escolhe o princípio ativo de referência para uma busca.
+ * Prioridade: princípio ativo igual ao termo (ex.: "DIPIRONA" vindo do "Ver →") >
+ * princípio ativo simples (sem associação ";") > ordem alfabética do nome.
+ * Todas as consultas da página usam esta mesma escolha, para os blocos baterem.
+ */
+async function findPivot(db: ReturnType<typeof getPgDb>, search: string) {
+  const searchWhere = medicationSearchWhere(search.trim());
+  if (!searchWhere) return undefined;
+  const [pivot] = await db
+    .select({ activeIngredient: medications.activeIngredient, name: medications.name })
+    .from(medications)
+    .where(searchWhere)
+    .orderBy(
+      sql`CASE WHEN upper(${medications.activeIngredient}) = upper(${search.trim()}) THEN 0 ELSE 1 END`,
+      sql`CASE WHEN ${medications.activeIngredient} LIKE '%;%' THEN 1 ELSE 0 END`,
+      medications.name,
+    )
+    .limit(1);
+  return pivot;
 }
 
 export const pricingRouter = router({
@@ -28,29 +61,23 @@ export const pricingRouter = router({
         search: z.string().min(2),
         /** Dose para filtrar (ex: "50 MG") — opcional */
         dose: z.string().optional(),
+        /**
+         * Chave da apresentação (presentationGroup) para comparar só ela entre fabricantes.
+         * Omitida = a apresentação com mais fabricantes. "all" = todas juntas.
+         */
+        presentation: z.string().max(300).optional(),
       }),
     )
     .query(async ({ input }) => {
       const db = getPgDb();
-      const searchWhere = medicationSearchWhere(input.search.trim());
-      if (!searchWhere) {
-        return { found: false as const, message: "Medicamento não encontrado." };
-      }
-
-      // Busca o princípio ativo canônico do primeiro match
-      const [pivot] = await db
-        .select({ activeIngredient: medications.activeIngredient, name: medications.name })
-        .from(medications)
-        .where(searchWhere)
-        .orderBy(medications.name)
-        .limit(1);
+      const pivot = await findPivot(db, input.search);
 
       if (!pivot) return { found: false as const, message: "Medicamento não encontrado." };
 
-      const pattern = `%${pivot.activeIngredient}%`;
+      const pattern = wordRegex(pivot.activeIngredient);
 
       // Todos os produtos com esse princípio ativo que têm preço
-      const rows = await db
+      const allRows = await db
         .select({
           id: medications.id,
           name: medications.name,
@@ -66,7 +93,7 @@ export const pricingRouter = router({
         .from(medications)
         .where(
           and(
-            ilike(medications.activeIngredient, pattern),
+            sql`${medications.activeIngredient} ~* ${pattern}`,
             isNotNull(medications.cmedPmc),
             input.dose
               ? ilike(medications.presentation, `%${input.dose}%`)
@@ -75,15 +102,50 @@ export const pricingRouter = router({
         )
         .orderBy(asc(medications.cmedPmc));
 
-      if (rows.length === 0) {
+      if (allRows.length === 0) {
         return {
           found: true as const,
           activeIngredient: pivot.activeIngredient,
           products: [],
           summary: null,
+          presentations: [],
+          selectedPresentation: "all",
           message: "Nenhum produto com preço CMED encontrado para este princípio ativo.",
         };
       }
+
+      // Agrupa apresentações equivalentes (mesma dose, forma e quantidade) para
+      // comparar preço entre fabricantes sem misturar 1 frasco com caixa de 242.
+      const groupOf = new Map<number, string>();
+      const groups = new Map<string, { key: string; label: string; productCount: number; manufacturers: Set<string>; minPmc: number; maxPmc: number }>();
+      for (const r of allRows) {
+        const gr = presentationGroup(r.presentation);
+        groupOf.set(r.id, gr.key);
+        const pmc = Number(r.cmedPmc ?? 0);
+        const cur = groups.get(gr.key) ?? { key: gr.key, label: gr.label, productCount: 0, manufacturers: new Set<string>(), minPmc: Infinity, maxPmc: 0 };
+        cur.productCount++;
+        cur.manufacturers.add(r.manufacturer);
+        if (pmc > 0) { cur.minPmc = Math.min(cur.minPmc, pmc); cur.maxPmc = Math.max(cur.maxPmc, pmc); }
+        groups.set(gr.key, cur);
+      }
+      const presentations = [...groups.values()]
+        .map((g) => ({
+          key: g.key,
+          label: g.label,
+          productCount: g.productCount,
+          manufacturerCount: g.manufacturers.size,
+          minPmc: Number.isFinite(g.minPmc) ? g.minPmc : 0,
+          maxPmc: g.maxPmc,
+        }))
+        .sort((a, b) => b.manufacturerCount - a.manufacturerCount || b.productCount - a.productCount || a.label.localeCompare(b.label));
+
+      const selectedPresentation =
+        input.presentation === "all" || (input.presentation && groups.has(input.presentation))
+          ? input.presentation
+          : presentations[0].key;
+      const rows = selectedPresentation === "all"
+        ? allRows
+        : allRows.filter((r) => groupOf.get(r.id) === selectedPresentation);
 
       // Agrupar por fabricante — pegar o menor PMC de cada fab
       const byManuf = new Map<string, {
@@ -121,7 +183,7 @@ export const pricingRouter = router({
           latestMonth: sql<string>`max("yearMonth")`,
         })
         .from(sngpcData)
-        .where(ilike(sngpcData.activeIngredient, `%${token}%`));
+        .where(sql`${sngpcData.activeIngredient} ~* ${wordRegex(token)}`);
 
       return {
         found: true as const,
@@ -139,6 +201,8 @@ export const pricingRouter = router({
           isControlled: r.isControlled,
         })),
         byManufacturer: [...byManuf.values()].sort((a, b) => a.minPmc - b.minPmc),
+        presentations,
+        selectedPresentation,
         summary: {
           minPmc,
           maxPmc,
@@ -159,40 +223,11 @@ export const pricingRouter = router({
     .input(z.object({ limit: z.number().min(1).max(50).default(20) }))
     .query(async ({ input }) => {
       const db = getPgDb();
-      const rows = await db.execute(sql`
-        SELECT
-          "activeIngredient",
-          COUNT(*) AS product_count,
-          COUNT(DISTINCT manufacturer) AS manufacturer_count,
-          MIN("cmedPmc"::numeric) AS min_pmc,
-          MAX("cmedPmc"::numeric) AS max_pmc,
-          AVG("cmedPmc"::numeric) AS avg_pmc,
-          ROUND(((MAX("cmedPmc"::numeric) - MIN("cmedPmc"::numeric)) / NULLIF(MIN("cmedPmc"::numeric), 0)) * 100, 1) AS dispersion_pct
-        FROM medications
-        WHERE "cmedPmc" IS NOT NULL AND "cmedPmc" > 0
-        GROUP BY "activeIngredient"
-        HAVING COUNT(DISTINCT manufacturer) >= 2
-        ORDER BY dispersion_pct DESC
-        LIMIT ${input.limit}
-      `);
-
-      return (rows.rows as Array<{
-        activeIngredient: string;
-        product_count: number;
-        manufacturer_count: number;
-        min_pmc: string;
-        max_pmc: string;
-        avg_pmc: string;
-        dispersion_pct: string;
-      }>).map((r) => ({
-        activeIngredient: r.activeIngredient,
-        productCount: Number(r.product_count),
-        manufacturerCount: Number(r.manufacturer_count),
-        minPmc: parseFloat(r.min_pmc),
-        maxPmc: parseFloat(r.max_pmc),
-        avgPmc: parseFloat(r.avg_pmc),
-        dispersionPct: parseFloat(r.dispersion_pct),
-      }));
+      // Dispersão dentro da mesma apresentação (ver presentationDispersion.ts).
+      const byIng = await getIngredientDispersion(db);
+      return [...byIng.values()]
+        .sort((a, b) => b.dispersionPct - a.dispersionPct)
+        .slice(0, input.limit);
     }),
 
   /**
@@ -209,21 +244,14 @@ export const pricingRouter = router({
     )
     .query(async ({ input }) => {
       const db = getPgDb();
-      const searchWhere = medicationSearchWhere(input.search.trim());
-      if (!searchWhere) return { found: false as const, csv: "" };
-
-      const [med] = await db
-        .select({ activeIngredient: medications.activeIngredient, name: medications.name })
-        .from(medications)
-        .where(searchWhere)
-        .limit(1);
+      const med = await findPivot(db, input.search);
 
       if (!med) return { found: false as const, csv: "" };
 
       const token = primaryIngredientToken(med.activeIngredient);
-      const pattern = `%${token}%`;
+      const pattern = wordRegex(token);
 
-      const filters = [ilike(sngpcData.activeIngredient, pattern)];
+      const filters = [sql`${sngpcData.activeIngredient} ~* ${pattern}`];
       if (input.yearMonth) filters.push(eq(sngpcData.yearMonth, input.yearMonth));
       if (input.state) filters.push(eq(sngpcData.state, input.state));
 
@@ -265,19 +293,12 @@ export const pricingRouter = router({
     )
     .query(async ({ input }) => {
       const db = getPgDb();
-      const searchWhere = medicationSearchWhere(input.search.trim());
-      if (!searchWhere) return { found: false as const, shares: [] };
-
-      const [med] = await db
-        .select({ activeIngredient: medications.activeIngredient, name: medications.name })
-        .from(medications)
-        .where(searchWhere)
-        .limit(1);
+      const med = await findPivot(db, input.search);
 
       if (!med) return { found: false as const, shares: [] };
 
       const token = primaryIngredientToken(med.activeIngredient);
-      const filters = [ilike(sngpcData.activeIngredient, `%${token}%`)];
+      const filters = [sql`${sngpcData.activeIngredient} ~* ${wordRegex(token)}`];
       if (input.yearMonth) filters.push(eq(sngpcData.yearMonth, input.yearMonth));
 
       // Volume SNGPC por fabricante (via JOIN com medications)
@@ -288,9 +309,9 @@ export const pricingRouter = router({
           COUNT(DISTINCT s."cityIbge") AS cities
         FROM "sngpcData" s
         JOIN medications m
-          ON m."activeIngredient" ILIKE ${'%' + token + '%'}
-          AND s."activeIngredient" ILIKE ${'%' + token + '%'}
-        WHERE s."activeIngredient" ILIKE ${'%' + token + '%'}
+          ON m."activeIngredient" ~* ${wordRegex(token)}
+          AND s."activeIngredient" ~* ${wordRegex(token)}
+        WHERE s."activeIngredient" ~* ${wordRegex(token)}
           ${input.yearMonth ? sql`AND s."yearMonth" = ${input.yearMonth}` : sql``}
         GROUP BY m.manufacturer
         ORDER BY units DESC
@@ -377,14 +398,7 @@ export const pricingRouter = router({
     .input(z.object({ search: z.string().min(2) }))
     .query(async ({ input }) => {
       const db = getPgDb();
-      const searchWhere = medicationSearchWhere(input.search.trim());
-      if (!searchWhere) return { found: false as const };
-
-      const [med] = await db
-        .select({ activeIngredient: medications.activeIngredient, name: medications.name })
-        .from(medications)
-        .where(searchWhere)
-        .limit(1);
+      const med = await findPivot(db, input.search);
 
       if (!med) return { found: false as const };
 
@@ -401,14 +415,14 @@ export const pricingRouter = router({
             AVG("cmedPmc"::numeric) AS avg_pmc,
             ROUND(((MAX("cmedPmc"::numeric) - MIN("cmedPmc"::numeric)) / NULLIF(MIN("cmedPmc"::numeric), 0)) * 100, 1) AS dispersion_pct
           FROM medications
-          WHERE "activeIngredient" ILIKE ${`%${med.activeIngredient}%`}
+          WHERE "activeIngredient" ~* ${wordRegex(med.activeIngredient)}
             AND "cmedPmc" IS NOT NULL AND "cmedPmc" > 0
         `),
         // Volume SNGPC últimos 3 meses
         db.execute(sql`
           SELECT "yearMonth", SUM("totalUnits")::bigint AS units
           FROM "sngpcData"
-          WHERE "activeIngredient" ILIKE ${'%' + token + '%'}
+          WHERE "activeIngredient" ~* ${wordRegex(token)}
             AND "yearMonth" >= (
               SELECT "yearMonth" FROM (
                 SELECT DISTINCT "yearMonth" FROM "sngpcData" ORDER BY "yearMonth" DESC LIMIT 3
@@ -421,16 +435,16 @@ export const pricingRouter = router({
         db.execute(sql`
           SELECT state, SUM("totalUnits")::bigint AS units
           FROM "sngpcData"
-          WHERE "activeIngredient" ILIKE ${'%' + token + '%'}
-            AND "yearMonth" = (SELECT MAX("yearMonth") FROM "sngpcData" WHERE "activeIngredient" ILIKE ${'%' + token + '%'})
+          WHERE "activeIngredient" ~* ${wordRegex(token)}
+            AND "yearMonth" = (SELECT MAX("yearMonth") FROM "sngpcData" WHERE "activeIngredient" ~* ${wordRegex(token)})
           GROUP BY state ORDER BY units DESC LIMIT 5
         `),
         // Top 5 fabricantes por volume SNGPC
         db.execute(sql`
           SELECT m.manufacturer, SUM(s."totalUnits")::bigint AS units
           FROM "sngpcData" s
-          JOIN medications m ON m."activeIngredient" ILIKE ${'%' + token + '%'}
-          WHERE s."activeIngredient" ILIKE ${'%' + token + '%'}
+          JOIN medications m ON m."activeIngredient" ~* ${wordRegex(token)}
+          WHERE s."activeIngredient" ~* ${wordRegex(token)}
           GROUP BY m.manufacturer ORDER BY units DESC LIMIT 5
         `),
       ]);
@@ -488,14 +502,7 @@ export const pricingRouter = router({
     )
     .query(async ({ input }) => {
       const db = getPgDb();
-      const searchWhere = medicationSearchWhere(input.search.trim());
-      if (!searchWhere) return { found: false as const, states: [] };
-
-      const [med] = await db
-        .select({ activeIngredient: medications.activeIngredient, name: medications.name })
-        .from(medications)
-        .where(searchWhere)
-        .limit(1);
+      const med = await findPivot(db, input.search);
 
       if (!med) return { found: false as const, states: [] };
 
@@ -505,22 +512,22 @@ export const pricingRouter = router({
         WITH latest AS (
           SELECT COALESCE(${input.yearMonth ?? null}, MAX("yearMonth")) AS ym
           FROM "sngpcData"
-          WHERE "activeIngredient" ILIKE ${'%' + token + '%'}
+          WHERE "activeIngredient" ~* ${wordRegex(token)}
         ),
         cur AS (
           SELECT state, SUM("totalUnits")::bigint AS units
           FROM "sngpcData", latest
-          WHERE "activeIngredient" ILIKE ${'%' + token + '%'} AND "yearMonth" = ym
+          WHERE "activeIngredient" ~* ${wordRegex(token)} AND "yearMonth" = ym
           GROUP BY state
         ),
         prev AS (
           SELECT state, SUM("totalUnits")::bigint AS prev_units
           FROM "sngpcData", latest
-          WHERE "activeIngredient" ILIKE ${'%' + token + '%'}
+          WHERE "activeIngredient" ~* ${wordRegex(token)}
             AND "yearMonth" = (
               SELECT MAX("yearMonth") FROM "sngpcData"
               WHERE "yearMonth" < ym
-                AND "activeIngredient" ILIKE ${'%' + token + '%'}
+                AND "activeIngredient" ~* ${wordRegex(token)}
             )
           GROUP BY state
         )
@@ -561,25 +568,18 @@ export const pricingRouter = router({
     )
     .query(async ({ input }) => {
       const db = getPgDb();
-      const searchWhere = medicationSearchWhere(input.search.trim());
-      if (!searchWhere) return { found: false as const, trend: [] };
-
-      const [med] = await db
-        .select({ activeIngredient: medications.activeIngredient, name: medications.name })
-        .from(medications)
-        .where(searchWhere)
-        .limit(1);
+      const med = await findPivot(db, input.search);
 
       if (!med) return { found: false as const, trend: [] };
 
       const token = primaryIngredientToken(med.activeIngredient);
-      const filters = [ilike(sngpcData.activeIngredient, `%${token}%`)];
+      const filters = [sql`${sngpcData.activeIngredient} ~* ${wordRegex(token)}`];
       if (input.state) filters.push(eq(sngpcData.state, input.state));
 
       const rows = await db.execute(sql`
         SELECT "yearMonth", SUM("totalUnits")::bigint AS units
         FROM "sngpcData"
-        WHERE "activeIngredient" ILIKE ${'%' + token + '%'}
+        WHERE "activeIngredient" ~* ${wordRegex(token)}
           ${input.state ? sql`AND state = ${input.state}` : sql``}
         GROUP BY "yearMonth"
         ORDER BY "yearMonth" ASC

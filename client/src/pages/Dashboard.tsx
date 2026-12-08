@@ -32,6 +32,7 @@ import {
 import { Link } from "wouter";
 import { useCallback, useState } from "react";
 import { PageInfoButton, PageInfoPanel, PageInfoSection } from "@/components/PageInfo";
+import { abrevFabricante } from "@/lib/fabricante";
 
 /** Painel "Como a página funciona" do Dashboard. */
 function DashboardInfo({ onClose }: { onClose: () => void }) {
@@ -63,8 +64,8 @@ function DashboardInfo({ onClose }: { onClose: () => void }) {
       </PageInfoSection>
       <PageInfoSection title="Melhores oportunidades competitivas">
         <p>
-          Princípios ativos que vendem muito e têm grande diferença de preço entre fabricantes. Muita diferença de
-          preço indica espaço para competir por preço.
+          Princípios ativos que vendem muito e têm grande diferença de preço entre fabricantes, comparando a mesma
+          apresentação (mesma dose, forma e quantidade). Muita diferença de preço indica espaço para competir por preço.
         </p>
       </PageInfoSection>
       <PageInfoSection title="Tendência mensal">
@@ -123,15 +124,6 @@ function abrevIngrediente(name: string): string {
     .replace(/^(ACIDO|ÁCIDO) /i, "")
     .trim();
   return s || name.trim().toUpperCase();
-}
-
-function abrevFabricante(name: string): string {
-  return name.trim()
-    .replace(/\s*&\s*CIA.*/i, "")
-    .replace(/ (LTDA|S\.?A\.?|S\/A|IND\.|INDÚSTRIA|INDUSTRIA|FARMACÊUTICA|FARMACEUTICA|LABORATÓRIO|LABORATORIO|LABORATORIOS|DO BRASIL|BRASIL|PRODUTOS|PROD\.|HEALTHCARE|PHARMA|QUÍMICA|QUIMICA|BIOCIÊNCIAS|BIOTICS|SCIENCES).*/i, "")
-    .trim()
-    .replace(/,\s*$/, "")
-    .trim();
 }
 
 function HBarList({ data, color = "hsl(0,98%,48%)" }: {
@@ -513,12 +505,15 @@ export default function Dashboard() {
           <div className="mt-3 space-y-1">
             {topOpportunities.map((r) => (
               <div key={r.activeIngredient} className="flex items-center gap-2 text-xs py-0.5">
-                <span className="flex-1 truncate font-medium">{r.activeIngredient}</span>
+                <span className="flex-1 truncate" title={r.presentationLabel}>
+                  <span className="font-medium">{r.activeIngredient}</span>
+                  <span className="text-muted-foreground"> · {r.presentationLabel}</span>
+                </span>
                 <span className="tabular-nums text-amber-600 font-semibold">{r.dispersionPct.toFixed(0)}% disp.</span>
                 <span className="tabular-nums text-muted-foreground w-20 text-right">{r.totalUnits.toLocaleString("pt-BR")} un.</span>
                 <span className="text-muted-foreground">·</span>
                 <a
-                  href={`/precos?search=${encodeURIComponent(r.activeIngredient)}`}
+                  href={`/precos?search=${encodeURIComponent(r.activeIngredient)}&apresentacao=${encodeURIComponent(r.presentationKey)}`}
                   className="text-blue-600 hover:underline"
                 >
                   Ver →
@@ -526,7 +521,7 @@ export default function Dashboard() {
               </div>
             ))}
           </div>
-          <p className="text-[11px] text-muted-foreground mt-3 leading-snug">Princípios ativos que vendem muito e têm grande diferença de preço entre fabricantes (disp. = quanto o mais caro custa acima do mais barato). Espaço para competir por preço.</p>
+          <p className="text-[11px] text-muted-foreground mt-3 leading-snug">Princípios ativos que vendem muito e têm grande diferença de preço entre fabricantes na mesma apresentação (mesma dose, forma e quantidade; disp. = quanto o mais caro custa acima do mais barato). Espaço para competir por preço.</p>
         </div>
       )}
 

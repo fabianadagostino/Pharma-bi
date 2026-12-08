@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { Pill, Search, ChevronLeft, ChevronRight, Shield, X, TrendingUp, Map } from "lucide-react";
 import { Link } from "wouter";
 import { trpc } from "@/lib/trpc";
+import { PageInfoButton, PageInfoPanel, PageInfoSection } from "@/components/PageInfo";
 
 const CATEGORY_LABELS: Record<string, string> = {
   generic: "Genérico",
@@ -16,11 +17,43 @@ const CATEGORY_LABELS: Record<string, string> = {
 
 const PAGE_SIZE = 25;
 
+/** Painel "Como a página funciona" de Medicamentos. */
+function MedicationsInfo({ onClose }: { onClose: () => void }) {
+  const b = (t: string) => <strong className="font-medium text-foreground">{t}</strong>;
+  return (
+    <PageInfoPanel title="Como a página funciona" onClose={onClose}>
+      <p className="text-foreground/90 leading-relaxed">
+        Catálogo de todas as apresentações de medicamentos da {b("tabela de preços CMED")} (ANVISA). Cada linha é uma
+        apresentação (dose e embalagem). Não mostra venda nem estoque.
+      </p>
+      <PageInfoSection title="Busca e categoria">
+        <p>Busque por nome comercial, princípio ativo, fabricante ou código de barras (EAN).</p>
+        <p>
+          A categoria é a classificação regulatória da ANVISA: genérico, similar, novo, biológico, específico,
+          fitoterápico etc. O número ao lado de cada uma é quantas apresentações existem.
+        </p>
+      </PageInfoSection>
+      <PageInfoSection title="PMC (R$)">
+        <p>Preço máximo ao consumidor: o teto legal de venda na farmácia. O preço praticado costuma ser menor.</p>
+      </PageInfoSection>
+      <PageInfoSection title="Escudo vermelho">
+        <p>Medicamento controlado: tarja preta ou tarja vermelha “sob restrição” na tabela CMED. São esses, junto com os antibióticos, que aparecem na venda do SNGPC.</p>
+      </PageInfoSection>
+      <PageInfoSection title="Explorar">
+        <p>{b("Preços:")} compara preços e venda do princípio ativo entre fabricantes.</p>
+        <p>{b("Mapa:")} mostra onde o princípio ativo vende, por estado e cidade.</p>
+      </PageInfoSection>
+    </PageInfoPanel>
+  );
+}
+
 export default function Medications() {
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [category, setCategory] = useState<string | undefined>();
   const [page, setPage] = useState(0);
+  const [showInfo, setShowInfo] = useState(false);
+  const closeInfo = useCallback(() => setShowInfo(false), []);
 
   // Debounce
   const [timer, setTimer] = useState<ReturnType<typeof setTimeout>>();
@@ -51,7 +84,9 @@ export default function Medications() {
       <h1 className="text-2xl font-bold mb-6 flex items-center gap-2">
         <Pill className="h-6 w-6" />
         Medicamentos
+        <PageInfoButton open={showInfo} onToggle={() => setShowInfo(v => !v)} label="Como a página funciona" />
       </h1>
+      {showInfo && <MedicationsInfo onClose={closeInfo} />}
 
       {/* Barra de busca e filtros */}
       <div className="flex flex-col sm:flex-row gap-3 mb-4">
