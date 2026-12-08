@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import { fmtDec } from "@/lib/numero";
 import { Bell, AlertTriangle, TrendingUp, TrendingDown, Check, CheckCheck, RefreshCw, ChevronDown, ChevronUp, Mail } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { Link } from "wouter";
@@ -94,7 +95,7 @@ function AlertCard({
       ? `${ratio.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}× a média${unitsDetail}`
       : `${Math.round((1 - ratio) * 100)}% abaixo da média${unitsDetail}`
     : type === "competitor_gain" && p.momPct != null
-      ? `+${Number(p.momPct).toFixed(1)}% MoM em ${p.cityCount ?? "?"} cidades`
+      ? `+${fmtDec(Number(p.momPct), 1)}% MoM em ${p.cityCount ?? "?"} cidades`
       : type === "stockout_predicted" && p.cityPct != null && p.statePct != null
       ? `cidade ${Number(p.cityPct) > 0 ? "+" : ""}${Number(p.cityPct).toFixed(0)}% vs estado ${Number(p.statePct) > 0 ? "+" : ""}${Number(p.statePct).toFixed(0)}% — possível falta no PDV`
       : null;
@@ -169,7 +170,7 @@ function AlertCard({
                   <span className="opacity-70">Cidade (sell-out):</span>{" "}
                   {Number(p.prevUnits).toLocaleString("pt-BR")} → {Number(p.curUnits).toLocaleString("pt-BR")} un.{" "}
                   <span className="text-red-600 font-semibold">
-                    ({Number(p.cityPct) > 0 ? "+" : ""}{Number(p.cityPct).toFixed(1)}%)
+                    ({Number(p.cityPct) > 0 ? "+" : ""}{fmtDec(Number(p.cityPct), 1)}%)
                   </span>
                 </p>
               )}
@@ -177,7 +178,7 @@ function AlertCard({
                 <p>
                   <span className="opacity-70">Estado (demanda regional):</span>{" "}
                   <span className={Number(p.statePct) >= 0 ? "text-green-600" : ""}>
-                    {Number(p.statePct) > 0 ? "+" : ""}{Number(p.statePct).toFixed(1)}%
+                    {Number(p.statePct) > 0 ? "+" : ""}{fmtDec(Number(p.statePct), 1)}%
                   </span>{" "}
                   — demanda{" "}
                   {Number(p.statePct) >= 0 ? "estável/subindo" : "em queda moderada"}

@@ -260,13 +260,13 @@ export default function HighDemand() {
                       {r.momPct > 5 ? <TrendingUp className="inline h-3 w-3 mr-0.5" /> :
                        r.momPct < -5 ? <TrendingDown className="inline h-3 w-3 mr-0.5" /> :
                        <Minus className="inline h-3 w-3 mr-0.5" />}
-                      {r.momPct > 0 ? "+" : ""}{r.momPct.toFixed(1)}%
+                      {r.momPct > 0 ? "+" : ""}{r.momPct.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%
                     </span>
                     )}
                   </td>
                   <td className="px-3 py-1.5 text-right tabular-nums text-muted-foreground">{fmtNum(r.avg3m)}</td>
                   <td className="px-3 py-1.5 text-right tabular-nums text-muted-foreground">
-                    {r.ratePerThousand != null ? r.ratePerThousand.toFixed(2) : "—"}
+                    {r.ratePerThousand != null ? r.ratePerThousand.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—"}
                   </td>
                   <td className="px-3 py-1.5 text-right tabular-nums font-semibold text-foreground">
                     {fmtNum(r.projectedNextMonth)}

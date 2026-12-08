@@ -1,4 +1,5 @@
 import { useState, useCallback } from "react";
+import { fmtDec } from "@/lib/numero";
 import { Link } from "wouter";
 import { Search, Download, TrendingUp, TrendingDown, BarChart2, Package, Building2, X, PieChart as PieIcon, Map } from "lucide-react";
 import { trpc } from "@/lib/trpc";
@@ -39,7 +40,8 @@ function PmcRangeList({ data, color = "hsl(0,98%,48%)" }: {
             <div className="relative w-full h-2 rounded-sm overflow-hidden bg-muted/30">
               <div
                 className="absolute h-full rounded-sm"
-                style={{ left: `${left}%`, width: `${width}%`, backgroundColor: color, minWidth: 4 }}
+                // Ponto único (ou faixa estreita) no máximo da escala ficava fora da barra: recua os 4px da marca.
+                style={{ left: `max(0px, min(${left}%, calc(100% - 4px)))`, width: `${width}%`, backgroundColor: color, minWidth: 4 }}
               />
             </div>
           </div>
@@ -92,10 +94,16 @@ function PricingInfo({ onClose }: { onClose: () => void }) {
         <p>Verde: até 50%. Amarelo: 50% a 100%. Vermelho: acima de 100%.</p>
       </PageInfoSection>
       <PageInfoSection title="PF e PMC">
-        <p>{b("PF")} (preço fábrica, sem impostos): {b("teto legal")} do preço que a indústria cobra da farmácia ou do distribuidor, definido pela CMED/Anvisa. A diferença entre PMC e PF não é a margem exata: os dois vêm com tratamento de impostos diferente.</p>
+        <p>{b("PF")} (preço fábrica, sem impostos): {b("teto legal")} do preço que a indústria cobra da farmácia ou do distribuidor, definido pela CMED/Anvisa.</p>
         <p>
           {b("PMC")} (preço máximo ao consumidor): {b("teto legal")} para a venda da farmácia ao paciente, definido pela
-          CMED/Anvisa. A farmácia pode vender abaixo, nunca acima. O valor muda com a alíquota de ICMS de cada estado.
+          CMED/Anvisa. A farmácia pode vender abaixo, nunca acima.
+        </p>
+        <p>
+          {b("Impostos")}: a tabela CMED traz o PMC sem impostos e o PMC com PIS/COFINS em cada alíquota de ICMS. Esta
+          página compara fabricantes pelo {b("PMC sem impostos")}, que não depende do estado. A coluna {b("Teto na drogaria")}
+          mostra a faixa com impostos, de ICMS 0% a ICMS 23%; o teto que vale é o da alíquota do estado da drogaria.
+          Ex.: Sonrisal 10 comprimidos tem PMC sem impostos de R$ 12,65 e teto na drogaria de R$ 13,75 a R$ 17,85.
         </p>
         <p>
           Etiqueta {b("preço livre")} (ao lado do PF): o produto está no regime de preço liberado da CMED. A empresa
@@ -188,6 +196,13 @@ export default function Pricing() {
     { enabled: debouncedSearch.length >= 2, keepPreviousData: true },
   );
 
+  // Faixa do teto na drogaria com impostos (colunas "PMC 0 %" e "PMC 23 %" da CMED) nos produtos exibidos.
+  const taxRange = (() => {
+    if (!pricing?.found) return null;
+    const lo = pricing.products.map((p) => p.pmcIcms0).filter((v): v is number => v != null && v > 0);
+    const hi = pricing.products.map((p) => p.pmcIcmsMax).filter((v): v is number => v != null && v > 0);
+    return lo.length && hi.length ? { min: Math.min(...lo), max: Math.max(...hi) } : null;
+  })();
   const selectedPresentationLabel = !pricing?.found
     ? ""
     : pricing.selectedPresentation === "all"
@@ -244,16 +259,21 @@ export default function Pricing() {
         pricing?.found && pricing.summary ? [
           `Apresentação: ${selectedPresentationLabel}`,
           `Produtos: ${pricing.summary.productCount}  |  Fabricantes: ${pricing.summary.manufacturerCount}`,
-          `Menor teto legal (PMC): ${fmtPmcV(pricing.summary.minPmc)}`,
-          `Teto legal médio (PMC): ${fmtPmcV(pricing.summary.avgPmc)}`,
-          `Maior teto legal (PMC): ${fmtPmcV(pricing.summary.maxPmc)}`,
-          `Dispersão (variação): ${pricing.summary.dispersionPct.toFixed(1)}%`,
-          `PMC = teto legal de venda na drogaria definido pela CMED. O preço praticado costuma ser menor e não está nesta base.`,
+          ...(pricing.summary.manufacturerCount > 1 ? [
+            `Menor teto legal (PMC sem impostos): ${fmtPmcV(pricing.summary.minPmc)}`,
+            `Teto legal médio (PMC sem impostos): ${fmtPmcV(pricing.summary.avgPmc)}`,
+            `Maior teto legal (PMC sem impostos): ${fmtPmcV(pricing.summary.maxPmc)}`,
+            `Dispersão (variação): ${fmtDec(pricing.summary.dispersionPct, 1)}%`,
+          ] : [
+            `Teto legal (PMC sem impostos): ${fmtPmcV(pricing.summary.maxPmc)} (um só fabricante: sem comparação)`,
+          ]),
+          taxRange ? `Teto na drogaria com PIS/COFINS e ICMS: ${fmtPmcV(taxRange.min)} (ICMS 0%) a ${fmtPmcV(taxRange.max)} (ICMS 23%), conforme o estado.` : "",
+          `PMC = teto legal de venda ao consumidor definido pela CMED. O preço praticado costuma ser menor e não está nesta base.`,
         ].join("\n") : "Sem dados CMED.",
         ``,
         `─── VOLUME SNGPC (canal controlado) ───`,
         r.sngpc.latestMonth ? `Referência: ${fmtYm(r.sngpc.latestMonth)}` : "",
-        r.sngpc.momPct != null ? `Variação MoM: ${r.sngpc.momPct > 0 ? "+" : ""}${r.sngpc.momPct.toFixed(1)}%` : "",
+        r.sngpc.momPct != null ? `Variação MoM: ${r.sngpc.momPct > 0 ? "+" : ""}${fmtDec(r.sngpc.momPct, 1)}%` : "",
         r.sngpc.trend.map((t) => `  ${fmtYm(t.yearMonth)}: ${fmtN(t.units)} un.`).join("\n"),
         ``,
         `─── TOP ESTADOS ───`,
@@ -475,19 +495,19 @@ export default function Pricing() {
               {pricing.summary && (
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   <div className="rounded-md bg-muted/40 p-3">
-                    <p className="text-xs text-muted-foreground" title="Cada fabricante tem seu próprio teto legal de venda ao consumidor (PMC), definido pela CMED/Anvisa. A farmácia pode vender abaixo, nunca acima.">Menor teto legal</p>
+                    <p className="text-xs text-muted-foreground" title="PMC sem impostos (sem PIS/COFINS e sem ICMS), como na tabela CMED. É a base para comparar fabricantes; o teto na drogaria soma os impostos do estado.">Menor teto legal <span className="text-[10px]">(sem impostos)</span></p>
                     {pricing.summary.manufacturerCount > 1
                       ? <p className="text-lg font-bold text-green-600">{fmtPmc(pricing.summary.minPmc)}</p>
                       : <p className="text-lg font-bold text-muted-foreground" title="Só um fabricante nesta apresentação: não há menor para comparar.">—</p>}
                   </div>
                   <div className="rounded-md bg-muted/40 p-3">
-                    <p className="text-xs text-muted-foreground" title="Cada fabricante tem seu próprio teto legal de venda ao consumidor (PMC), definido pela CMED/Anvisa. A farmácia pode vender abaixo, nunca acima.">Teto legal médio</p>
+                    <p className="text-xs text-muted-foreground" title="PMC sem impostos (sem PIS/COFINS e sem ICMS), como na tabela CMED. É a base para comparar fabricantes; o teto na drogaria soma os impostos do estado.">Teto legal médio <span className="text-[10px]">(sem impostos)</span></p>
                     {pricing.summary.manufacturerCount > 1
                       ? <p className="text-lg font-bold">{fmtPmc(pricing.summary.avgPmc)}</p>
                       : <p className="text-lg font-bold text-muted-foreground" title="Só um fabricante nesta apresentação: não há média entre fabricantes.">—</p>}
                   </div>
                   <div className="rounded-md bg-muted/40 p-3">
-                    <p className="text-xs text-muted-foreground" title="Cada fabricante tem seu próprio teto legal de venda ao consumidor (PMC), definido pela CMED/Anvisa. A farmácia pode vender abaixo, nunca acima.">Maior teto legal</p>
+                    <p className="text-xs text-muted-foreground" title="PMC sem impostos (sem PIS/COFINS e sem ICMS), como na tabela CMED. É a base para comparar fabricantes; o teto na drogaria soma os impostos do estado.">Maior teto legal <span className="text-[10px]">(sem impostos)</span></p>
                     <p className={`text-lg font-bold ${pricing.summary.manufacturerCount > 1 ? "text-red-600" : ""}`}>{fmtPmc(pricing.summary.maxPmc)}</p>
                   </div>
                   <div className="rounded-md bg-muted/40 p-3">
@@ -499,8 +519,14 @@ export default function Pricing() {
               )}
               {pricing.summary && (
                 <p className="text-[11px] text-muted-foreground leading-snug">
-                  Cada fabricante tem seu próprio teto legal (PMC) definido pela CMED. O preço praticado na farmácia
-                  costuma ser menor e não está nesta base. Menor e maior comparam os fabricantes desta apresentação.
+                  Cada fabricante tem seu próprio teto legal (PMC) definido pela CMED. Os cartões mostram o PMC{" "}
+                  <strong className="font-medium text-foreground">sem impostos</strong>, para comparar fabricantes sem o efeito do
+                  ICMS de cada estado.{taxRange && (
+                    <> Com PIS/COFINS e ICMS, o teto na drogaria desta apresentação vai de{" "}
+                    <strong className="font-medium text-foreground">{fmtPmc(taxRange.min)}</strong> (ICMS 0%) a{" "}
+                    <strong className="font-medium text-foreground">{fmtPmc(taxRange.max)}</strong> (ICMS 23%), conforme o estado.</>
+                  )} O preço praticado na farmácia costuma ser menor e não está nesta base. Menor e maior comparam os
+                  fabricantes desta apresentação.
                 </p>
               )}
             </div>
@@ -527,7 +553,7 @@ export default function Pricing() {
                   <PieIcon className="h-4 w-4" />
                   Portfólio por fabricante (CMED)
                   <span className="text-xs font-normal text-muted-foreground ml-1">
-                    ({portfolio.totalPresentations.toLocaleString("pt-BR")} apresentações · {portfolio.manufacturerCount} fabricantes)
+                    ({portfolio.totalPresentations.toLocaleString("pt-BR")} {portfolio.totalPresentations === 1 ? "apresentação" : "apresentações"} · {portfolio.manufacturerCount} {portfolio.manufacturerCount === 1 ? "fabricante" : "fabricantes"})
                   </span>
                 </h3>
                 <p className="text-xs text-muted-foreground mb-3">
@@ -560,7 +586,7 @@ export default function Pricing() {
                       <div key={s.name} className="flex items-center gap-2" title={s.name}>
                         <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: COLORS[idx % COLORS.length] }} />
                         <span className="flex-1 truncate">{s.name}</span>
-                        <span className="tabular-nums font-semibold">{s.pct.toFixed(1)}%</span>
+                        <span className="tabular-nums font-semibold">{fmtDec(s.pct, 1)}%</span>
                         <span className="tabular-nums text-muted-foreground">{s.value} apres.</span>
                       </div>
                     ))}
@@ -593,7 +619,7 @@ export default function Pricing() {
                           <td className="px-4 py-1.5 text-right tabular-nums">
                             {s.momPct != null ? (
                               <span className={s.momPct > 0 ? "text-green-600" : s.momPct < 0 ? "text-red-600" : ""}>
-                                {s.momPct > 0 ? "+" : ""}{s.momPct.toFixed(1)}%
+                                {s.momPct > 0 ? "+" : ""}{fmtDec(s.momPct, 1)}%
                               </span>
                             ) : "—"}
                           </td>
@@ -649,8 +675,9 @@ export default function Pricing() {
                       <th className="text-left px-4 py-2">Nome</th>
                       <th className="text-left px-4 py-2">Fabricante</th>
                       <th className="text-left px-4 py-2">Apresentação</th>
-                      <th className="text-left px-4 py-2" title="Preço fábrica sem impostos: teto legal do preço que a indústria cobra da farmácia ou do distribuidor, definido pela CMED/Anvisa.">PF<span className="block text-[10px] font-normal whitespace-nowrap">preço fábrica</span></th>
-                      <th className="text-left px-4 py-2" title="Preço máximo ao consumidor: teto legal de venda na drogaria definido pela CMED/Anvisa. A drogaria pode vender abaixo, nunca acima. Não é o preço praticado.">PMC (teto legal)<span className="block text-[10px] font-normal whitespace-nowrap">preço máx. na drogaria</span></th>
+                      <th className="text-left px-4 py-2" title="Preço fábrica sem impostos: teto legal do preço que a indústria cobra da farmácia ou do distribuidor, definido pela CMED/Anvisa.">PF<span className="block text-[10px] font-normal whitespace-nowrap">preço fábrica, sem impostos</span></th>
+                      <th className="text-left px-4 py-2" title="Preço máximo ao consumidor sem impostos (sem PIS/COFINS e sem ICMS), como na tabela CMED. Base para comparar fabricantes.">PMC (teto legal)<span className="block text-[10px] font-normal whitespace-nowrap">sem impostos</span></th>
+                      <th className="text-left px-4 py-2" title="Teto legal na drogaria com PIS/COFINS e ICMS, das colunas da própria tabela CMED: de ICMS 0% a ICMS 23%. Vale a alíquota do estado da drogaria. A drogaria pode vender abaixo, nunca acima.">Teto na drogaria<span className="block text-[10px] font-normal whitespace-nowrap">com impostos, conforme ICMS</span></th>
                       <th className="text-left px-4 py-2">Tarja</th>
                     </tr>
                   </thead>
@@ -673,6 +700,9 @@ export default function Pricing() {
                         </td>
                         <td className="px-4 py-2 text-right tabular-nums font-semibold text-blue-600 whitespace-nowrap">
                           {fmtPmc(p.cmedPmc)}
+                        </td>
+                        <td className="px-4 py-2 text-right tabular-nums text-xs text-muted-foreground whitespace-nowrap">
+                          {p.pmcIcms0 != null && p.pmcIcmsMax != null ? `${fmtPmc(p.pmcIcms0)} – ${fmtPmc(p.pmcIcmsMax)}` : "—"}
                         </td>
                         <td className="px-4 py-2 text-xs">
                           {p.tarja?.replace("Tarja ", "") ?? "—"}

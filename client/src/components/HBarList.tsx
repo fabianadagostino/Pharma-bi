@@ -1,6 +1,7 @@
+import { fmtDec } from "@/lib/numero";
 /** Formato padrão dos valores: 1,2M / 35K / 980. */
 export function fmtCompact(n: number) {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000_000) return `${fmtDec(n / 1_000_000, 1)}M`;
   if (n >= 1_000) return `${(n / 1_000).toFixed(0)}K`;
   return n.toLocaleString("pt-BR");
 }

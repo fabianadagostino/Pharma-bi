@@ -1,4 +1,5 @@
 import { trpc } from "@/lib/trpc";
+import { fmtDec } from "@/lib/numero";
 import {
   LayoutDashboard,
   Pill,
@@ -116,7 +117,7 @@ const SEVERITY_COLORS: Record<string, string> = {
 };
 
 function fmt(n: number) {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000_000) return `${fmtDec(n / 1_000_000, 1)}M`;
   if (n >= 1_000) return `${(n / 1_000).toFixed(0)}K`;
   return n.toLocaleString("pt-BR");
 }
@@ -372,7 +373,7 @@ export default function Dashboard() {
                 value: d.units,
                 fullLabel: d.state,
                 color: d.pct != null && d.pct > 10 ? "hsl(152,45%,38%)" : d.pct != null && d.pct < -10 ? "hsl(0,98%,48%)" : "hsl(0,0%,50%)",
-                sub: d.pct != null ? `${d.pct > 0 ? "▲" : "▼"} ${Math.abs(d.pct)}%` : undefined,
+                sub: d.pct != null ? `${d.pct > 0 ? "▲" : "▼"} ${fmtDec(Math.abs(d.pct), 1)}%` : undefined,
               }))}
             />
           ) : (
@@ -399,7 +400,7 @@ export default function Dashboard() {
               {topMovers.gainers.slice(0, 8).map((r) => (
                 <div key={r.activeIngredient} className="flex items-center gap-2 text-xs py-0.5">
                   <span className="flex-1 truncate font-medium">{r.activeIngredient}</span>
-                  <span className="tabular-nums text-green-600 font-semibold">+{r.momPct.toFixed(1)}%</span>
+                  <span className="tabular-nums text-green-600 font-semibold">+{fmtDec(r.momPct, 1)}%</span>
                   <span className="tabular-nums text-muted-foreground w-20 text-right">{r.currentUnits.toLocaleString("pt-BR")} un.</span>
                 </div>
               ))}
@@ -415,7 +416,7 @@ export default function Dashboard() {
               {topMovers.losers.slice(0, 8).map((r) => (
                 <div key={r.activeIngredient} className="flex items-center gap-2 text-xs py-0.5">
                   <span className="flex-1 truncate font-medium">{r.activeIngredient}</span>
-                  <span className="tabular-nums text-red-600 font-semibold">{r.momPct.toFixed(1)}%</span>
+                  <span className="tabular-nums text-red-600 font-semibold">{fmtDec(r.momPct, 1)}%</span>
                   <span className="tabular-nums text-muted-foreground w-20 text-right">{r.currentUnits.toLocaleString("pt-BR")} un.</span>
                 </div>
               ))}
@@ -507,7 +508,7 @@ export default function Dashboard() {
           <h2 className="text-sm font-semibold">Tendência mensal SNGPC (unidades totais)</h2>
           {momPct && (
             <span className={`text-xs font-semibold tabular-nums ${parseFloat(momPct) > 0 ? "text-green-600" : "text-red-500"}`}>
-              {parseFloat(momPct) > 0 ? "▲" : "▼"} {Math.abs(parseFloat(momPct))}% vs mês anterior
+              {parseFloat(momPct) > 0 ? "▲" : "▼"} {fmtDec(Math.abs(parseFloat(momPct)), 1)}% vs mês anterior
             </span>
           )}
         </div>

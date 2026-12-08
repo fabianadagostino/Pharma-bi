@@ -30,6 +30,16 @@ if (!ws) {
 const rows = XLSX.utils.sheet_to_json(ws, { header: 1, range: 0 });
 const dataRows = rows.slice(1).filter((r) => r[0]); // skip header, skip empty
 
+// Os índices de coluna abaixo dependem do layout da lista. Falha cedo se mudar.
+const EXPECTED = { 13: "PF Sem Impostos", 39: "PMC Sem Impostos", 40: "PMC 0 %", 63: "PMC 23 %" };
+for (const [i, name] of Object.entries(EXPECTED)) {
+  const got = String(rows[0][i] ?? "").replace(/\s+/g, " ").trim();
+  if (got !== name) {
+    console.error(`Coluna ${i}: esperado "${name}", arquivo tem "${got}". Layout da CMED mudou; ajuste os índices.`);
+    process.exit(1);
+  }
+}
+
 console.log(`Lidas ${dataRows.length} linhas da CMED`);
 
 function clean(val) {
@@ -125,6 +135,8 @@ async function main() {
         clean(row[1]),       // labCnpj
         parseDecimal(row[13]), // pfSemImpostos
         parseDecimal(row[39]), // pmcSemImpostos
+        parseDecimal(row[40]), // pmcIcms0 (PMC 0 %: com PIS/COFINS, ICMS 0%)
+        parseDecimal(row[63]), // pmcIcmsMax (PMC 23 %: maior alíquota de ICMS da lista)
       ];
 
       const ph = params.map(() => `$${paramIdx++}`).join(", ");
@@ -139,7 +151,8 @@ async function main() {
         "ean", "anvisaReg", "name", "activeIngredient", "presentation",
         "manufacturer", "category", "atcCode", "therapeuticClass", "cmedPmc",
         "isControlled", "ggremCode", "tpiProduto", "regimenPreco", "tarja",
-        "hospitalRestriction", "labCnpj", "pfSemImpostos", "pmcSemImpostos"
+        "hospitalRestriction", "labCnpj", "pfSemImpostos", "pmcSemImpostos",
+        "pmcIcms0", "pmcIcmsMax"
       ) VALUES ${placeholders.join(", ")}
     `;
 

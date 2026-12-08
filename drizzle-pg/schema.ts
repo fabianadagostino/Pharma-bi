@@ -119,6 +119,10 @@ export const medications = pgTable(
     cmedPmc: numeric("cmedPmc", { precision: 10, scale: 2 }),
     pfSemImpostos: numeric("pfSemImpostos", { precision: 10, scale: 2 }),
     pmcSemImpostos: numeric("pmcSemImpostos", { precision: 10, scale: 2 }),
+    /** PMC com PIS/COFINS e ICMS 0% (coluna "PMC 0 %" da CMED): menor teto na drogaria. */
+    pmcIcms0: numeric("pmcIcms0", { precision: 10, scale: 2 }),
+    /** PMC na maior alíquota de ICMS da lista (coluna "PMC 23 %"): maior teto na drogaria. */
+    pmcIcmsMax: numeric("pmcIcmsMax", { precision: 10, scale: 2 }),
     isControlled: boolean("isControlled").default(false).notNull(),
     tarja: text("tarja"),
     regimenPreco: text("regimenPreco"),

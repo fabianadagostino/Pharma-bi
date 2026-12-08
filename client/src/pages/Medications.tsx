@@ -39,6 +39,10 @@ function MedicationsInfo({ onClose }: { onClose: () => void }) {
           Preço máximo ao consumidor: o {b("teto legal")} de venda na farmácia, definido pela CMED/Anvisa. A farmácia
           pode vender abaixo, nunca acima; o preço praticado costuma ser menor.
         </p>
+        <p>
+          A coluna PMC mostra o valor {b("sem impostos")} (sem PIS/COFINS e sem ICMS), como na tabela CMED. A coluna{" "}
+          {b("Teto na drogaria")} soma os impostos: vai de ICMS 0% a ICMS 23%, e vale a alíquota do estado da drogaria.
+        </p>
         <p>Etiqueta {b("preço livre")}: o produto está no regime de preço liberado da CMED. A empresa define o preço fábrica sem a fórmula de reajuste da CMED; o PMC continua sendo o teto na drogaria.</p>
       </PageInfoSection>
       <PageInfoSection title="Escudo vermelho">
@@ -158,7 +162,8 @@ export default function Medications() {
                 <th className="text-left p-3 font-medium hidden md:table-cell">Princípio Ativo</th>
                 <th className="text-left p-3 font-medium hidden lg:table-cell">Fabricante</th>
                 <th className="text-left p-3 font-medium">Categoria</th>
-                <th className="text-right p-3 font-medium" title="Preço máximo ao consumidor: teto legal de venda na farmácia definido pela CMED/Anvisa. A farmácia pode vender abaixo, nunca acima.">PMC – teto legal (R$)</th>
+                <th className="text-right p-3 font-medium" title="Preço máximo ao consumidor sem impostos (sem PIS/COFINS e sem ICMS), como na tabela CMED.">PMC – teto legal (R$)<span className="block text-[10px] font-normal text-muted-foreground">sem impostos</span></th>
+                <th className="text-right p-3 font-medium hidden md:table-cell" title="Teto legal na drogaria com PIS/COFINS e ICMS, das colunas da tabela CMED: de ICMS 0% a ICMS 23%. Vale a alíquota do estado da drogaria.">Teto na drogaria (R$)<span className="block text-[10px] font-normal text-muted-foreground">com impostos, conforme ICMS</span></th>
                 <th className="text-center p-3 font-medium w-10"></th>
                 <th className="p-3 font-medium text-xs text-muted-foreground hidden xl:table-cell">Explorar</th>
               </tr>
@@ -183,7 +188,7 @@ export default function Medications() {
                       {CATEGORY_LABELS[med.category ?? ""] ?? med.category ?? "—"}
                     </span>
                   </td>
-                  <td className="p-3 text-right font-mono">
+                  <td className="p-3 text-right font-mono whitespace-nowrap">
                     {med.cmedPmc
                       ? Number(med.cmedPmc).toLocaleString("pt-BR", { minimumFractionDigits: 2 })
                       : "—"}
@@ -195,6 +200,11 @@ export default function Medications() {
                         preço livre
                       </span>
                     )}
+                  </td>
+                  <td className="p-3 text-right font-mono text-xs text-muted-foreground whitespace-nowrap hidden md:table-cell">
+                    {med.pmcIcms0 && med.pmcIcmsMax
+                      ? `${Number(med.pmcIcms0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })} – ${Number(med.pmcIcmsMax).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}`
+                      : "—"}
                   </td>
                   <td className="p-3 text-center">
                     {med.isControlled && (

@@ -59,7 +59,7 @@ const STEPS = [
     bg: "bg-primary/10",
     title: "Preços CMED",
     subtitle: "Preço e concorrentes de cada molécula",
-    body: "Busque uma molécula e veja o teto legal de preço na drogaria (PMC, definido pela CMED) de cada fabricante, junto com a venda mês a mês e por estado. O preço praticado costuma ser menor. Dá para exportar em CSV.",
+    body: "Busque uma molécula e veja o teto legal de preço (PMC, definido pela CMED) de cada fabricante, sem impostos e com a faixa por ICMS do estado, junto com a venda mês a mês e por estado. O preço praticado costuma ser menor. Dá para exportar em CSV.",
     cta: { label: "Ver Preços", href: "/precos" },
   },
   {

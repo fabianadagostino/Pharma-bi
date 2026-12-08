@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useCallback, useMemo } from "react";
+import { fmtDec } from "@/lib/numero";
 import { Link } from "wouter";
 import { Map as MapIcon, Satellite, MapPin, Search, X, Info } from "lucide-react";
 import maplibregl from "maplibre-gl";
@@ -371,7 +372,7 @@ async function loadChainLogos(map: maplibregl.Map): Promise<void> {
     const key = `chain-logo-${id}`;
     try {
       const { data } = await map.loadImage(`/chain-logos/${id}.png`);
-      try { map.removeImage(key); } catch { /* slot não existia */ }
+      if (map.hasImage(key)) map.removeImage(key);
       try {
         map.addImage(key, data as any, { pixelRatio: 2 });
       } catch (e) {
@@ -1798,7 +1799,7 @@ export default function MapView() {
         if (!isNaN(chainId)) {
           map.loadImage(`/chain-logos/${chainId}.png`)
             .then(({ data }) => {
-              try { map.removeImage(id); } catch { /* ok */ }
+              if (map.hasImage(id)) map.removeImage(id);
               try { map.addImage(id, data as any, { pixelRatio: 2 }); map.triggerRepaint(); } catch (err) {
                 console.warn(`[image] addImage falhou id="${id}"`, err);
               }
@@ -1810,7 +1811,7 @@ export default function MapView() {
         }
       } else if (id.startsWith("chain-abbr-")) {
         const abbr = id.replace("chain-abbr-", "");
-        try { map.removeImage(id); } catch { /* ok */ }
+        if (map.hasImage(id)) map.removeImage(id);
         try { map.addImage(id, drawTextBalloon(abbr) as any, { pixelRatio: BALLOON_SCALE }); map.triggerRepaint(); } catch (err) {
           console.warn(`[image] addImage falhou id="${id}"`, err);
         }
@@ -2530,7 +2531,7 @@ export default function MapView() {
                   title={citySummary.prevValue != null ? `Mês anterior: ${citySummary.prevValue.toLocaleString("pt-BR")} un.` : undefined}
                 >
                   {citySummary.pctChange > 0 ? "▲" : citySummary.pctChange < 0 ? "▼" : "▬"}{" "}
-                  {Math.abs(citySummary.pctChange).toFixed(1)}% vs mês anterior
+                  {fmtDec(Math.abs(citySummary.pctChange), 1)}% vs mês anterior
                 </p>
               )}
               {selectedMedicationId != null && citySummary.ibgeCode && (
@@ -2617,15 +2618,25 @@ export default function MapView() {
             ) : heatMetric === "perThousand" ? (
               <>
                 <span>Menor: 0</span>
-                <span>Maior: {formatRatePerThousand(legendScaleMax)} / mil</span>
+                <span title="Topo da escala de cores = percentil 95. Valores acima ficam na cor mais forte.">
+                  Topo da escala: {formatRatePerThousand(legendScaleMax)} / mil
+                </span>
               </>
             ) : (
               <>
                 <span>Menor: 0 un.</span>
-                <span>Maior: {legendScaleMax.toLocaleString("pt-BR")} un.</span>
+                <span title="Topo da escala de cores = percentil 99. Valores acima ficam na cor mais forte.">
+                  Topo da escala: {legendScaleMax.toLocaleString("pt-BR")} un.
+                </span>
               </>
             )}
           </div>
+          {!pharmacyLegendBreaks && (
+            <p className="text-[9px] text-muted-foreground mt-1 leading-snug">
+              Topo = percentil {heatMetric === "perThousand" ? "95" : "99"}, não o maior valor: quem passa dele fica na
+              cor mais forte, para poucos lugares extremos não apagarem as cores do resto.
+            </p>
+          )}
           {pharmacyLegendBreaks && (
             <p className="text-[9px] tabular-nums text-muted-foreground mt-1 leading-snug">
               Cortes: {pharmacyLegendBreaks.map((b) => Math.round(b).toLocaleString("pt-BR")).join(" · ")} un.
